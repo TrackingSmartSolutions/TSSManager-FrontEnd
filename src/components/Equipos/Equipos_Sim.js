@@ -578,7 +578,7 @@ const SimFormModal = ({
 
                           return (
                             <option key={grupo} value={grupo}>
-                              {etiquetaGrupo(grupo)}
+                              Grupo {grupo} ({remaining}/6)
                             </option>
                           );
                         })
@@ -2074,7 +2074,7 @@ const EquiposSim = () => {
                         .sort((a, b) => Number(a) - Number(b))
                         .map((grupo) => (
                           <option key={grupo} value={grupo}>
-                            Grupo {grupo}
+                            {etiquetaGrupo(grupo)}
                           </option>
                         ))}
                     </select>
