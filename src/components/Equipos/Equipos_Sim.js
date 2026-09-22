@@ -9,6 +9,19 @@ import aprobarIcon from "../../assets/icons/aprobar.png";
 import detailsIcon from "../../assets/icons/lupa.png";
 import balancesIcon from "../../assets/icons/check-saldos.png";
 import { API_BASE_URL } from "../Config/Config";
+import {
+  TARIFAS_SIM,
+  GRUPOS_RESERVADOS,
+  getTarifa,
+  etiquetaTarifa,
+  companiaTarifa,
+  usaDatos,
+  usaSaldo,
+  grupoFijoDe,
+  tieneGrupoFijo,
+  recargaDefaultDe,
+  etiquetaGrupo,
+} from "./tarifasSim";
 
 const fetchWithToken = async (url, options = {}) => {
   const token = localStorage.getItem("token");
@@ -170,17 +183,25 @@ const SimFormModal = ({
         [name]: numericValue,
       }));
     } else if (name === "tarifa") {
-      setFormData((prev) => ({
-        ...prev,
-        tarifa: value,
-        grupo:
-          value === "M2M_GLOBAL_15"
-            ? "0"
-            : prev.grupo === "0"
-              ? ""
-              : prev.grupo,
-        principal: value === "M2M_GLOBAL_15" ? "NO" : prev.principal,
-      }));
+      setFormData((prev) => {
+        const grupoFijo = grupoFijoDe(value);
+        const recargaSinTocar =
+          parseFloat(prev.recarga) === recargaDefaultDe(prev.tarifa);
+        return {
+          ...prev,
+          tarifa: value,
+          grupo:
+            grupoFijo !== null
+              ? String(grupoFijo)
+              : tieneGrupoFijo(prev.tarifa)
+                ? ""
+                : prev.grupo,
+          principal: grupoFijo !== null ? "NO" : prev.principal,
+          recarga: recargaSinTocar
+            ? String(recargaDefaultDe(value))
+            : prev.recarga,
+        };
+      });
     } else {
       setFormData((prev) => ({
         ...prev,
@@ -212,14 +233,17 @@ const SimFormModal = ({
     }
 
     if (
-      (!sim || saliendoDeM2M) &&
+      (!sim || saliendoDeGrupoFijo) &&
       formData.responsable === "TSS" &&
       formData.principal === "NO" &&
       !formData.grupo
     ) {
       newErrors.grupo = "El grupo es obligatorio cuando no es principal";
-    } else if (formData.tarifa === "M2M_GLOBAL_15" && formData.grupo !== "0") {
-      newErrors.grupo = "Las SIMs M2M Global 15 deben ir en el Grupo 0";
+    } else if (
+      tieneGrupoFijo(formData.tarifa) &&
+      formData.grupo !== String(grupoFijoDe(formData.tarifa))
+    ) {
+      newErrors.grupo = `Las SIMs ${etiquetaTarifa(formData.tarifa)} deben ir en el ${etiquetaGrupo(grupoFijoDe(formData.tarifa))}`;
     }
 
     if (
@@ -242,8 +266,8 @@ const SimFormModal = ({
     let grupoFinal = null;
     if (formData.responsable === "TSS") {
       if (sim) {
-        if (saliendoDeM2M) {
-          // Sale del Grupo 0: debe ir a un grupo real o convertirse en principal
+        if (saliendoDeGrupoFijo) {
+          // Sale de un grupo fijo (M2M / Movistar): debe ir a un grupo real o convertirse en principal
           grupoFinal =
             formData.principal === "SI"
               ? null
@@ -380,10 +404,8 @@ const SimFormModal = ({
 
   const isTssResponsable = formData.responsable === "TSS";
   const isPrincipal = formData.principal === "SI";
-  const saliendoDeM2M =
-    !!sim &&
-    sim.tarifa === "M2M_GLOBAL_15" &&
-    formData.tarifa !== "M2M_GLOBAL_15";
+  const saliendoDeGrupoFijo =
+    !!sim && tieneGrupoFijo(sim.tarifa) && !tieneGrupoFijo(formData.tarifa);
 
   const availableEquipos = equipos.filter(
     (equipo) =>
@@ -435,9 +457,11 @@ const SimFormModal = ({
             onChange={handleInputChange}
             className="sim-form-control"
           >
-            <option value="POR_SEGUNDO">Por segundo</option>
-            <option value="SIN_LIMITE">Sin límite</option>
-            <option value="M2M_GLOBAL_15">M2M Global 15</option>
+            {Object.entries(TARIFAS_SIM).map(([clave, t]) => (
+              <option key={clave} value={clave}>
+                {t.etiqueta}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -501,8 +525,7 @@ const SimFormModal = ({
                 onChange={handleInputChange}
                 className="sim-form-control"
                 disabled={
-                  !gruposDisponibles.length ||
-                  formData.tarifa === "M2M_GLOBAL_15"
+                  !gruposDisponibles.length || tieneGrupoFijo(formData.tarifa)
                 }
               >
                 <option value="SI">Sí</option>
@@ -512,8 +535,8 @@ const SimFormModal = ({
               </select>
             </div>
 
-            {/* Grupo: al crear, o al editar cuando la SIM abandona el Grupo 0 (M2M) */}
-            {(!sim || saliendoDeM2M) && (
+            {/* Grupo: al crear, o al editar cuando la SIM sale de un grupo fijo (M2M / Movistar) */}
+            {(!sim || saliendoDeGrupoFijo) && (
               <div className="sim-form-group">
                 <label htmlFor="grupo" className="sim-form-label">
                   Grupo <span className="required"> *</span>
@@ -523,17 +546,21 @@ const SimFormModal = ({
                   name="grupo"
                   value={formData.grupo}
                   onChange={handleInputChange}
-                  className={`sim-form-control ${errors.grupo ? "sim-form-control-error" : ""} ${formData.tarifa === "M2M_GLOBAL_15" ? "sim-form-control-disabled" : ""}`}
-                  disabled={isPrincipal || formData.tarifa === "M2M_GLOBAL_15"}
+                  className={`sim-form-control ${errors.grupo ? "sim-form-control-error" : ""} ${tieneGrupoFijo(formData.tarifa) ? "sim-form-control-disabled" : ""}`}
+                  disabled={isPrincipal || tieneGrupoFijo(formData.tarifa)}
                   required={!isPrincipal}
                 >
                   <option value="">Seleccionar grupo</option>
                   {!isPrincipal &&
-                    (formData.tarifa === "M2M_GLOBAL_15" ? (
-                      <option value="0">Grupo 0 (M2M)</option>
+                    (tieneGrupoFijo(formData.tarifa) ? (
+                      <option value={grupoFijoDe(formData.tarifa)}>
+                        {etiquetaGrupo(grupoFijoDe(formData.tarifa))}
+                      </option>
                     ) : (
                       gruposDisponibles
-                        .filter((grupo) => grupo !== 0 && grupo !== 99)
+                        .filter(
+                          (grupo) => !GRUPOS_RESERVADOS.includes(Number(grupo)),
+                        )
                         .map((grupo) => {
                           const simsInGroup = (allSims || []).filter(
                             (s) => s.grupo === grupo,
@@ -551,7 +578,7 @@ const SimFormModal = ({
 
                           return (
                             <option key={grupo} value={grupo}>
-                              Grupo {grupo} ({remaining}/6)
+                              {etiquetaGrupo(grupo)}
                             </option>
                           );
                         })
@@ -560,8 +587,8 @@ const SimFormModal = ({
                 </select>
                 {!isPrincipal && (
                   <small className="sim-help-text">
-                    {formData.tarifa === "M2M_GLOBAL_15"
-                      ? "Las SIMs M2M Global 15 deben ir en el Grupo 0"
+                    {tieneGrupoFijo(formData.tarifa)
+                      ? `Las SIMs ${etiquetaTarifa(formData.tarifa)} van en el ${etiquetaGrupo(grupoFijoDe(formData.tarifa))}`
                       : "Seleccione un grupo disponible"}
                   </small>
                 )}
@@ -572,15 +599,16 @@ const SimFormModal = ({
             )}
 
             {/* Mostrar grupo actual solo como información en modo edición */}
-            {sim && isTssResponsable && !saliendoDeM2M && (
+            {sim && isTssResponsable && !saliendoDeGrupoFijo && (
               <div className="sim-form-group">
                 <label className="sim-form-label">Grupo actual</label>
                 <input
                   type="text"
                   value={
-                    sim.grupo !== null && sim.grupo !== undefined
-                      ? `Grupo ${sim.grupo}`
-                      : "N/A"
+                    // Si cambian a una tarifa de grupo fijo, se muestra el grupo al que irá
+                    tieneGrupoFijo(formData.tarifa)
+                      ? etiquetaGrupo(grupoFijoDe(formData.tarifa))
+                      : etiquetaGrupo(sim.grupo)
                   }
                   className="sim-form-control sim-form-control-disabled"
                   readOnly
@@ -721,13 +749,7 @@ const SimDetailsModal = ({ isOpen, onClose, sim = null, equipos }) => {
           <label className="sim-form-label">Tarifa</label>
           <input
             type="text"
-            value={
-              sim.tarifa === "POR_SEGUNDO"
-                ? "Por segundo"
-                : sim.tarifa === "SIN_LIMITE"
-                  ? "Sin límite"
-                  : "M2M Global 15"
-            }
+            value={etiquetaTarifa(sim.tarifa)}
             className="sim-form-control"
             readOnly
           />
@@ -737,7 +759,7 @@ const SimDetailsModal = ({ isOpen, onClose, sim = null, equipos }) => {
           <label className="sim-form-label">Compañía</label>
           <input
             type="text"
-            value={sim.tarifa === "M2M_GLOBAL_15" ? "M2M" : "Telcel"}
+            value={companiaTarifa(sim.tarifa)}
             className="sim-form-control"
             readOnly
           />
@@ -797,11 +819,7 @@ const SimDetailsModal = ({ isOpen, onClose, sim = null, equipos }) => {
               <label className="sim-form-label">Grupo</label>
               <input
                 type="text"
-                value={
-                  sim.grupo !== null && sim.grupo !== undefined
-                    ? `Grupo ${sim.grupo}`
-                    : "N/A"
-                }
+                value={etiquetaGrupo(sim.grupo)}
                 className="sim-form-control"
                 readOnly
               />
@@ -821,35 +839,31 @@ const SimDetailsModal = ({ isOpen, onClose, sim = null, equipos }) => {
 
         {sim.responsable === "TSS" && (
           <>
-            {sim.tarifa === "POR_SEGUNDO" &&
-              ultimoSaldo &&
-              ultimoSaldo.saldoActual && (
-                <div className="sim-form-group">
-                  <label className="sim-form-label">Último saldo actual</label>
-                  <input
-                    type="text"
-                    value={`$${ultimoSaldo.saldoActual}`}
-                    className="sim-form-control"
-                    readOnly
-                  />
-                </div>
-              )}
+            {usaSaldo(sim.tarifa) && ultimoSaldo && ultimoSaldo.saldoActual && (
+              <div className="sim-form-group">
+                <label className="sim-form-label">Último saldo actual</label>
+                <input
+                  type="text"
+                  value={`$${ultimoSaldo.saldoActual}`}
+                  className="sim-form-control"
+                  readOnly
+                />
+              </div>
+            )}
 
-            {(sim.tarifa === "SIN_LIMITE" || sim.tarifa === "M2M_GLOBAL_15") &&
-              ultimoSaldo &&
-              ultimoSaldo.datos && (
-                <div className="sim-form-group">
-                  <label className="sim-form-label">
-                    Último datos registrados
-                  </label>
-                  <input
-                    type="text"
-                    value={`${ultimoSaldo.datos} MB`}
-                    className="sim-form-control"
-                    readOnly
-                  />
-                </div>
-              )}
+            {usaDatos(sim.tarifa) && ultimoSaldo && ultimoSaldo.datos && (
+              <div className="sim-form-group">
+                <label className="sim-form-label">
+                  Último datos registrados
+                </label>
+                <input
+                  type="text"
+                  value={`${ultimoSaldo.datos} MB`}
+                  className="sim-form-control"
+                  readOnly
+                />
+              </div>
+            )}
           </>
         )}
 
@@ -1022,14 +1036,10 @@ const SaldosSidePanel = ({
     }
 
     const saldoData = {
-      saldoActual:
-        sim.tarifa === "POR_SEGUNDO"
-          ? parseFloat(formData.saldoActual).toFixed(2)
-          : null,
-      datos:
-        sim.tarifa === "SIN_LIMITE" || sim.tarifa === "M2M_GLOBAL_15"
-          ? parseFloat(formData.datos)
-          : null,
+      saldoActual: usaSaldo(sim.tarifa)
+        ? parseFloat(formData.saldoActual).toFixed(2)
+        : null,
+      datos: usaDatos(sim.tarifa) ? parseFloat(formData.datos) : null,
       fecha: formData.fecha,
     };
 
@@ -1056,12 +1066,9 @@ const SaldosSidePanel = ({
 
   const validateForm = () => {
     const newErrors = {};
-    if (sim.tarifa === "POR_SEGUNDO" && !formData.saldoActual)
+    if (usaSaldo(sim.tarifa) && !formData.saldoActual)
       newErrors.saldoActual = "El saldo actual es obligatorio";
-    if (
-      (sim.tarifa === "SIN_LIMITE" || sim.tarifa === "M2M_GLOBAL_15") &&
-      !formData.datos
-    )
+    if (usaDatos(sim.tarifa) && !formData.datos)
       newErrors.datos = "Los datos son obligatorios";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -1103,7 +1110,7 @@ const SaldosSidePanel = ({
                 readOnly
               />
             </div>
-            {sim.tarifa === "POR_SEGUNDO" && (
+            {usaSaldo(sim.tarifa) && (
               <div className="sim-side-panel-form-group">
                 <label htmlFor="saldoActual" className="sim-form-label">
                   Saldo Actual <span className="required"> *</span>
@@ -1127,8 +1134,7 @@ const SaldosSidePanel = ({
                 )}
               </div>
             )}
-            {(sim.tarifa === "SIN_LIMITE" ||
-              sim.tarifa === "M2M_GLOBAL_15") && (
+            {usaDatos(sim.tarifa) && (
               <div className="sim-side-panel-form-group">
                 <label htmlFor="datos" className="sim-form-label">
                   Datos <span className="required"> *</span>
@@ -1196,9 +1202,8 @@ const SaldosSidePanel = ({
                 <thead>
                   <tr>
                     <th>Fecha</th>
-                    {sim.tarifa === "POR_SEGUNDO" && <th>Saldo Actual</th>}
-                    {(sim.tarifa === "SIN_LIMITE" ||
-                      sim.tarifa === "M2M_GLOBAL_15") && <th>Datos</th>}
+                    {usaSaldo(sim.tarifa) && <th>Saldo Actual</th>}
+                    {usaDatos(sim.tarifa) && <th>Datos</th>}
 
                     {userRole === "ADMINISTRADOR" && (
                       <th style={{ width: "90px" }}>Acciones</th>
@@ -1223,11 +1228,10 @@ const SaldosSidePanel = ({
                             timeZone: "America/Mexico_City",
                           })}
                         </td>
-                        {sim.tarifa === "POR_SEGUNDO" && (
+                        {usaSaldo(sim.tarifa) && (
                           <td>${registro.saldoActual ?? "0"}</td>
                         )}
-                        {(sim.tarifa === "SIN_LIMITE" ||
-                          sim.tarifa === "M2M_GLOBAL_15") && (
+                        {usaDatos(sim.tarifa) && (
                           <td>{registro.datos ?? "0"} MB</td>
                         )}
 
@@ -1543,10 +1547,7 @@ const EquiposSim = () => {
                 } else {
                   saldoText = "$0";
                 }
-              } else if (
-                sim.tarifa === "SIN_LIMITE" ||
-                sim.tarifa === "M2M_GLOBAL_15"
-              ) {
+              } else if (usaDatos(sim.tarifa)) {
                 if ("datos" in saldoData) {
                   saldoText = `${saldoData.datos || 0} MB`;
                 } else {
@@ -1743,7 +1744,7 @@ const EquiposSim = () => {
       const simWithEquipo = {
         ...simData,
         recarga: simData.recarga,
-        compañia: simData.tarifa === "M2M_GLOBAL_15" ? "M2M" : "Telcel",
+        compañia: companiaTarifa(simData.tarifa),
         equipo: equipoMapeado,
         ultimoSaldoRegistrado: existingSim
           ? existingSim.ultimoSaldoRegistrado
@@ -1766,7 +1767,7 @@ const EquiposSim = () => {
       const simWithEquipo = {
         ...simData,
         recarga: simData.recarga,
-        compañia: simData.tarifa === "M2M_GLOBAL_15" ? "M2M" : "Telcel",
+        compañia: companiaTarifa(simData.tarifa),
         equipo: equipoMapeado,
       };
 
@@ -1919,15 +1920,17 @@ const EquiposSim = () => {
       }
     }
 
-    // Para tarifa M2M_GLOBAL_15 (Datos)
+    // Alerta de consumo de datos (M2M > 15 MB, Movistar > 12 GB)
+    const limiteMB = getTarifa(sim.tarifa)?.limiteAlertaMB;
     if (
-      sim.tarifa === "M2M_GLOBAL_15" &&
+      limiteMB != null &&
+      usaDatos(sim.tarifa) &&
       sim.ultimoSaldoRegistrado.includes("MB")
     ) {
       const datosValue = parseFloat(
         sim.ultimoSaldoRegistrado.replace("MB", "").trim(),
       );
-      if (!isNaN(datosValue) && datosValue > 15) {
+      if (!isNaN(datosValue) && datosValue > limiteMB) {
         className = "sim-saldo-danger";
       }
     }
@@ -2112,20 +2115,12 @@ const EquiposSim = () => {
                           }
                         >
                           <td>{sim.numero}</td>
-                          <td>{sim.tarifa}</td>
-                          <td>
-                            {sim.tarifa === "M2M_GLOBAL_15"
-                              ? "M2M"
-                              : sim.compañia || "Telcel"}
-                          </td>
+                          <td>{etiquetaTarifa(sim.tarifa)}</td>
+                          <td>{companiaTarifa(sim.tarifa)}</td>
                           <td>{formatDate(sim.vigencia)}</td>
                           <td>{sim.recarga ? `$${sim.recarga}` : "N/A"}</td>
                           <td>{sim.responsable}</td>
-                          <td>
-                            {sim.grupo !== null && sim.grupo !== undefined
-                              ? `Grupo ${sim.grupo}`
-                              : "N/A"}
-                          </td>
+                          <td>{etiquetaGrupo(sim.grupo)}</td>
                           <td>
                             <span
                               className={
