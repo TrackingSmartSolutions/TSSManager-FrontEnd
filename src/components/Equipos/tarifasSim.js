@@ -1,11 +1,13 @@
 export const GRUPO_CLIENTES = 99;
+// TSS-003: todas las SIM Telcel van en un solo grupo
+export const GRUPO_TELCEL = 97;
 
 export const TARIFAS_SIM = {
   POR_SEGUNDO: {
     etiqueta: "Por segundo",
     compania: "Telcel",
     medicion: "SALDO",
-    grupoFijo: null,
+    grupoFijo: GRUPO_TELCEL,
     recargaDefault: 50,
     limiteAlertaMB: null,
     diaCorte: null,
@@ -14,7 +16,7 @@ export const TARIFAS_SIM = {
     etiqueta: "Sin límite",
     compania: "Telcel",
     medicion: "DATOS",
-    grupoFijo: null,
+    grupoFijo: GRUPO_TELCEL,
     recargaDefault: 50,
     limiteAlertaMB: null,
     diaCorte: null,
