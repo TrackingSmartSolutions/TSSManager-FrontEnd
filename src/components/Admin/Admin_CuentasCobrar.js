@@ -120,117 +120,6 @@ const Modal = ({
   );
 };
 
-// Función para convertir números a letras
-const numeroALetras = (numero) => {
-  const unidades = [
-    "",
-    "uno",
-    "dos",
-    "tres",
-    "cuatro",
-    "cinco",
-    "seis",
-    "siete",
-    "ocho",
-    "nueve",
-    "diez",
-    "once",
-    "doce",
-    "trece",
-    "catorce",
-    "quince",
-    "dieciséis",
-    "diecisiete",
-    "dieciocho",
-    "diecinueve",
-  ];
-
-  const decenas = [
-    "",
-    "",
-    "veinte",
-    "treinta",
-    "cuarenta",
-    "cincuenta",
-    "sesenta",
-    "setenta",
-    "ochenta",
-    "noventa",
-  ];
-
-  const centenas = [
-    "",
-    "ciento",
-    "doscientos",
-    "trescientos",
-    "cuatrocientos",
-    "quinientos",
-    "seiscientos",
-    "setecientos",
-    "ochocientos",
-    "novecientos",
-  ];
-
-  if (numero === 0) return "cero pesos 00/100 M.N.";
-  if (numero === 1) return "un peso 00/100 M.N.";
-
-  let entero = Math.floor(numero);
-  const centavos = Math.round((numero - entero) * 100);
-
-  const convertirGrupo = (num) => {
-    if (num === 0) return "";
-    if (num < 20) return unidades[num];
-    if (num < 100) {
-      const dec = Math.floor(num / 10);
-      const uni = num % 10;
-      if (uni === 0) return decenas[dec];
-      if (dec === 2) return "veinti" + unidades[uni];
-      return decenas[dec] + (uni > 0 ? " y " + unidades[uni] : "");
-    }
-
-    const cen = Math.floor(num / 100);
-    const resto = num % 100;
-    let resultado = "";
-
-    if (cen === 1 && resto === 0) resultado = "cien";
-    else resultado = centenas[cen];
-
-    if (resto > 0) resultado += " " + convertirGrupo(resto);
-    return resultado;
-  };
-
-  let resultado = "";
-
-  if (entero >= 1000000) {
-    const millones = Math.floor(entero / 1000000);
-    if (millones === 1) resultado += "un millón ";
-    else resultado += convertirGrupo(millones) + " millones ";
-    entero %= 1000000;
-  }
-
-  if (entero >= 1000) {
-    const miles = Math.floor(entero / 1000);
-    if (miles === 1) resultado += "mil ";
-    else resultado += convertirGrupo(miles) + " mil ";
-    entero %= 1000;
-  }
-
-  if (entero > 0) {
-    resultado += convertirGrupo(entero);
-  }
-
-  resultado = resultado.trim();
-  if (Math.floor(numero) === 1) {
-    resultado += " peso";
-  } else {
-    resultado += " pesos";
-  }
-
-  resultado += ` ${centavos.toString().padStart(2, "0")}/100 M.N.`;
-
-  return resultado.charAt(0).toUpperCase() + resultado.slice(1);
-};
-
 const getEstatusClass = (estatus) => {
   switch (estatus) {
     case "PAGADO":
@@ -941,36 +830,21 @@ const SolicitudModal = ({
         return;
       }
 
-      const cotizacionSeleccionada = cotizaciones.find(
-        (c) => c.id === parseInt(formData.cotizacion),
+      // TSS-006: los impuestos y el total los calcula el backend según el régimen del emisor
+      const emisorSeleccionado = emisores.find(
+        (e) => String(e.id) === String(formData.emisor),
       );
-      let isrEstatal = 0;
-      let isrFederal = 0;
-      let total = parseFloat(formData.total) || 0;
-      let subtotal = parseFloat(formData.subtotal) || 0;
-
       if (
         formData.tipo === "SOLICITUD_DE_FACTURA" &&
-        (cotizacionSeleccionada?.empresaData?.regimenFiscal === "601" ||
-          cotizacionSeleccionada?.empresaData?.regimenFiscal === "627")
+        emisorSeleccionado &&
+        !emisorSeleccionado.regimenFiscal
       ) {
-        const domicilioFiscal = (
-          cotizacionSeleccionada.empresaData.domicilioFiscal || ""
-        ).toLowerCase();
-        const hasGuanajuato =
-          domicilioFiscal.includes("gto") ||
-          domicilioFiscal.includes("guanajuato") ||
-          domicilioFiscal.includes("Gto") ||
-          domicilioFiscal.includes("Guanajuato");
-        const cpMatch = domicilioFiscal.match(/\b(36|37|38)\d{4}\b/);
-
-        if (cpMatch || hasGuanajuato) {
-          isrEstatal = subtotal * 0.02;
-          isrFederal = subtotal * 0.0125;
-        } else if (!cpMatch && !hasGuanajuato) {
-          isrFederal = subtotal * 0.0125;
-        }
-        total = subtotal + parseFloat(formData.iva) - isrEstatal - isrFederal;
+        Swal.fire({
+          icon: "error",
+          title: "Emisor sin régimen fiscal",
+          text: "El emisor no tiene régimen fiscal. Captúrelo en el catálogo de emisores (Facturación).",
+        });
+        return;
       }
 
       const cuentaPorCobrarData = cuentasPorCobrar.find(
@@ -991,10 +865,6 @@ const SolicitudModal = ({
         cliente: { id: clienteId },
         subtotal: formData.subtotal,
         iva: formData.iva,
-        isrEstatal: isrEstatal.toFixed(2),
-        isrFederal: isrFederal.toFixed(2),
-        total: total.toFixed(2),
-        importeLetra: numeroALetras(total),
         usoCfdi: formData.usoCfdi,
       };
 
