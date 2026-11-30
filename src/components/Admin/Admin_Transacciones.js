@@ -4,6 +4,8 @@ import "./Admin_Transacciones.css";
 import Header from "../Header/Header";
 import Swal from "sweetalert2";
 import deleteIcon from "../../assets/icons/eliminar.png";
+import lupaIcon from "../../assets/icons/lupa.png";
+import descargaIcon from "../../assets/icons/descarga.png";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { API_BASE_URL } from "../Config/Config";
@@ -1226,6 +1228,92 @@ const ModalPagoInmediato = ({
   );
 };
 
+// TSS-002: descarga un archivo (blob) con el token; fetchWithToken fuerza JSON.
+const fetchArchivoConToken = async (url) => {
+  const token = localStorage.getItem("token");
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    const error = new Error(`Error en la solicitud: ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  const blob = await response.blob();
+  if (blob.size === 0) throw new Error("El archivo está vacío");
+  // El nombre llega en Content-Disposition solo si el backend lo expone por CORS
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const coincidencia = disposition.match(/filename="?([^";]+)"?/i);
+  return { blob, filename: coincidencia ? coincidencia[1] : null };
+};
+
+const descargarBlob = (url, filename) => {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+};
+
+// TSS-002: visor de PDF (mismo diseño que el de Cuentas por Pagar) sobre el Modal de esta página
+const PdfPreviewModal = ({ isOpen, onClose, pdfUrl, onDownload }) => {
+  if (!isOpen) return null;
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Comprobante de pago"
+      size="xl"
+      closeOnOverlayClick={false}
+    >
+      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            marginBottom: "15px",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onDownload}
+            className="transacciones-btn"
+            style={{
+              backgroundColor: "#dc3545",
+              color: "white",
+              display: "flex",
+              alignItems: "center",
+              gap: "5px",
+            }}
+          >
+            Descargar PDF
+          </button>
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            border: "1px solid #ddd",
+            borderRadius: "4px",
+            overflow: "hidden",
+            minHeight: "600px",
+          }}
+        >
+          <iframe
+            src={`${pdfUrl}#view=FitH&navpanes=0&toolbar=0`}
+            title="Vista previa del comprobante"
+            width="100%"
+            height="100%"
+            style={{ border: "none", height: "75vh" }}
+          />
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
 const ConfirmarEliminacionModal = ({
   isOpen,
   onClose,
@@ -1440,6 +1528,58 @@ const AdminTransacciones = () => {
       ...prev,
       [modalType]: { isOpen: false },
     }));
+  };
+
+  // ===================== TSS-002: comprobantes de pago de CxC =====================
+  const [comprobantePreview, setComprobantePreview] = useState({
+    isOpen: false,
+    url: null,
+    filename: "",
+  });
+
+  const obtenerComprobante = async (transaccion) => {
+    try {
+      const { blob, filename } = await fetchArchivoConToken(
+        `${API_BASE_URL}/cuentas-por-cobrar/${transaccion.cuentaPorCobrarId}/download-comprobante`,
+      );
+      return {
+        url: window.URL.createObjectURL(blob),
+        filename:
+          filename || `comprobante_CxC-${transaccion.cuentaPorCobrarId}.pdf`,
+      };
+    } catch (error) {
+      Swal.fire({
+        icon: "error",
+        title: "Comprobante no disponible",
+        text:
+          error.status === 404
+            ? "El comprobante no está disponible."
+            : `No se pudo obtener el comprobante: ${error.message}`,
+      });
+      return null;
+    }
+  };
+
+  const handleVerComprobante = async (transaccion) => {
+    const comprobante = await obtenerComprobante(transaccion);
+    if (comprobante) {
+      setComprobantePreview({ isOpen: true, ...comprobante });
+    }
+  };
+
+  const handleDescargarComprobante = async (transaccion) => {
+    const comprobante = await obtenerComprobante(transaccion);
+    if (comprobante) {
+      descargarBlob(comprobante.url, comprobante.filename);
+      window.URL.revokeObjectURL(comprobante.url);
+    }
+  };
+
+  const handleCerrarComprobante = () => {
+    if (comprobantePreview.url) {
+      window.URL.revokeObjectURL(comprobantePreview.url);
+    }
+    setComprobantePreview({ isOpen: false, url: null, filename: "" });
   };
 
   const handleMenuNavigation = (menuItem) => {
@@ -1934,19 +2074,52 @@ const AdminTransacciones = () => {
                             </td>
                             <td>{transaccion.notas || "-"}</td>
                             <td>
-                              <button
-                                className="transacciones-action-btn transacciones-delete-btn"
-                                onClick={() =>
-                                  handleDeleteTransaccion(transaccion)
-                                }
-                                title="Eliminar"
-                              >
-                                <img
-                                  src={deleteIcon || "/placeholder.svg"}
-                                  alt="Eliminar"
-                                  className="transacciones-action-icon"
-                                />
-                              </button>
+                              <div className="transacciones-acciones">
+                                {transaccion.tipo === "INGRESO" &&
+                                  transaccion.tieneComprobante && (
+                                    <>
+                                      <button
+                                        className="transacciones-action-btn transacciones-comprobante-btn"
+                                        onClick={() =>
+                                          handleVerComprobante(transaccion)
+                                        }
+                                        title="Ver comprobante"
+                                      >
+                                        <img
+                                          src={lupaIcon}
+                                          alt="Ver comprobante"
+                                          className="transacciones-comprobante-icon"
+                                        />
+                                      </button>
+                                      <button
+                                        className="transacciones-action-btn transacciones-comprobante-btn"
+                                        onClick={() =>
+                                          handleDescargarComprobante(transaccion)
+                                        }
+                                        title="Descargar comprobante"
+                                      >
+                                        <img
+                                          src={descargaIcon}
+                                          alt="Descargar comprobante"
+                                          className="transacciones-comprobante-icon"
+                                        />
+                                      </button>
+                                    </>
+                                  )}
+                                <button
+                                  className="transacciones-action-btn transacciones-delete-btn"
+                                  onClick={() =>
+                                    handleDeleteTransaccion(transaccion)
+                                  }
+                                  title="Eliminar"
+                                >
+                                  <img
+                                    src={deleteIcon || "/placeholder.svg"}
+                                    alt="Eliminar"
+                                    className="transacciones-action-icon"
+                                  />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -1963,6 +2136,14 @@ const AdminTransacciones = () => {
               </div>
             </section>
           </div>
+          <PdfPreviewModal
+            isOpen={comprobantePreview.isOpen}
+            onClose={handleCerrarComprobante}
+            pdfUrl={comprobantePreview.url}
+            onDownload={() =>
+              descargarBlob(comprobantePreview.url, comprobantePreview.filename)
+            }
+          />
           <NuevaTransaccionModal
             isOpen={modals.nuevaTransaccion.isOpen}
             onClose={() => closeModal("nuevaTransaccion")}

@@ -418,6 +418,23 @@
   transition: all 0.3s ease;
 }
 
+/* TSS-002: acciones de comprobante */
+.transacciones-acciones {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.transacciones-comprobante-btn:hover {
+  background-color: rgba(25, 118, 210, 0.1);
+  border-color: #1976d2;
+}
+
+.transacciones-comprobante-icon {
+  width: 16px;
+  height: 16px;
+}
+
 .transacciones-delete-btn:hover {
   background-color: rgba(244, 67, 54, 0.1);
   border-color: #f44336;
