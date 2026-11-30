@@ -8,6 +8,7 @@ export const TARIFAS_SIM = {
     grupoFijo: null,
     recargaDefault: 50,
     limiteAlertaMB: null,
+    diaCorte: null,
   },
   SIN_LIMITE: {
     etiqueta: "Sin límite",
@@ -16,6 +17,7 @@ export const TARIFAS_SIM = {
     grupoFijo: null,
     recargaDefault: 50,
     limiteAlertaMB: null,
+    diaCorte: null,
   },
   M2M_GLOBAL_15: {
     etiqueta: "M2M Global 15",
@@ -24,6 +26,7 @@ export const TARIFAS_SIM = {
     grupoFijo: 0,
     recargaDefault: 50,
     limiteAlertaMB: 15,
+    diaCorte: 10,
   },
   MOVISTAR_PRO_16: {
     etiqueta: "Movistar PRO 16",
@@ -32,6 +35,7 @@ export const TARIFAS_SIM = {
     grupoFijo: 98,
     recargaDefault: 249,
     limiteAlertaMB: 12 * 1024,
+    diaCorte: 5,
   },
 };
 
@@ -69,4 +73,37 @@ export const etiquetaGrupo = (grupo) => {
   if (numero === GRUPO_CLIENTES) return `Grupo ${numero} (Clientes)`;
   const tarifa = Object.values(TARIFAS_SIM).find((t) => t.grupoFijo === numero);
   return tarifa ? `Grupo ${numero} (${tarifa.compania})` : `Grupo ${numero}`;
+};
+
+// --- Día de corte (TSS-001): M2M el 10, Movistar el 5; Telcel no tiene (ciclo de +30 días) ---
+
+export const diaCorteDe = (clave) => getTarifa(clave)?.diaCorte ?? null;
+
+export const tieneDiaCorte = (clave) => diaCorteDe(clave) !== null;
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+/** Fecha de hoy en la zona de México, como "YYYY-MM-DD". */
+export const hoyMexico = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Mexico_City",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+/** Día de corte del mes siguiente a `fechaISO` ("YYYY-MM-DD"). */
+export const corteMesSiguiente = (fechaISO, clave) => {
+  const dia = diaCorteDe(clave);
+  if (dia === null || !fechaISO) return null;
+  const [anio, mes] = fechaISO.split("-").map(Number);
+  const siguienteAnio = mes === 12 ? anio + 1 : anio;
+  const siguienteMes = mes === 12 ? 1 : mes + 1;
+  return `${siguienteAnio}-${pad2(siguienteMes)}-${pad2(dia)}`;
+};
+
+/** Vigencia por defecto en el alta: corte del mes siguiente (M2M/Movistar) o hoy (Telcel). */
+export const vigenciaPorDefecto = (clave) => {
+  const hoy = hoyMexico();
+  return tieneDiaCorte(clave) ? corteMesSiguiente(hoy, clave) : hoy;
 };

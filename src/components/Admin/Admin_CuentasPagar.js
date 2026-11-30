@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import "./Admin_CuentasPagar.css";
 import Header from "../Header/Header";
@@ -9,6 +9,7 @@ import checkIcon from "../../assets/icons/check.png";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { API_BASE_URL } from "../Config/Config";
+import { hoyMexico } from "../Equipos/tarifasSim";
 
 const fetchWithToken = async (url, options = {}) => {
   const token = localStorage.getItem("token");
@@ -302,6 +303,209 @@ const MarcarPagadaModal = ({ isOpen, onClose, onSave, cuenta, formasPago }) => {
             disabled={isSubmitting}
           >
             {isSubmitting ? "Registrando..." : "Registrar Pago"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+// TSS-008: categorías con pago masivo (deben coincidir con TarifaSimEnum.getCategoria() del backend)
+const CATEGORIAS_PAGO_MASIVO = ["M2M", "MOVISTAR"];
+const NOMBRE_CATEGORIA = { M2M: "M2M", MOVISTAR: "Movistar" };
+const INTERVALO_ESTADO_PAGO_MASIVO_MS = 2000;
+
+const nombreCategoria = (categoria) => NOMBRE_CATEGORIA[categoria] || categoria;
+
+// Igual que fetchWithToken, pero si el backend responde error devuelve su mensaje.
+const fetchJsonConMensaje = async (url, options = {}) => {
+  const token = localStorage.getItem("token");
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch (e) {
+    body = null;
+  }
+  if (!response.ok) {
+    const error = new Error(
+      body?.mensaje || `Error en la solicitud: ${response.status}`,
+    );
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+};
+
+// Modal de confirmación del pago masivo (TSS-008)
+const PagoMasivoModal = ({
+  isOpen,
+  onClose,
+  onConfirm,
+  resumen,
+  categoria,
+  formasPago,
+  enviando,
+}) => {
+  const [fechaPago, setFechaPago] = useState("");
+  const [formaPago, setFormaPago] = useState("");
+  const [errores, setErrores] = useState({});
+
+  useEffect(() => {
+    if (isOpen) {
+      setFechaPago(hoyMexico());
+      setFormaPago("");
+      setErrores({});
+    }
+  }, [isOpen]);
+
+  const formatMonto = (monto) =>
+    new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(
+      monto || 0,
+    );
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const nuevosErrores = {};
+    if (!fechaPago) nuevosErrores.fechaPago = "La fecha de pago es obligatoria";
+    if (!formaPago) nuevosErrores.formaPago = "Selecciona la forma de pago";
+    setErrores(nuevosErrores);
+    if (Object.keys(nuevosErrores).length > 0) return;
+    onConfirm({ categoria, fechaPago, formaPago });
+  };
+
+  if (!resumen) return null;
+  const nombre = nombreCategoria(categoria);
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`Pagar cuentas ${nombre}`}
+      size="md"
+      closeOnOverlayClick={false}
+      canClose={!enviando}
+    >
+      <form onSubmit={handleSubmit} className="cuentaspagar-form">
+        <div className="cuentaspagar-info-section">
+          <div className="cuentaspagar-info-item">
+            <label>Categoría:</label>
+            <span>
+              {nombre} ({resumen.etiquetaTarifa})
+            </span>
+          </div>
+          <div className="cuentaspagar-info-item">
+            <label>Cuentas con fecha hasta:</label>
+            <span>{resumen.fechaCorte}</span>
+          </div>
+          <div className="cuentaspagar-info-item">
+            <label>SIM incluidas:</label>
+            <span>{resumen.numSims}</span>
+          </div>
+        </div>
+
+        <table className="cuentaspagar-table" style={{ marginBottom: "15px" }}>
+          <thead>
+            <tr>
+              <th>Estatus</th>
+              <th>Cantidad</th>
+              <th>Monto a pagar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {resumen.porEstatus.map((linea) => (
+              <tr key={linea.estatus}>
+                <td>{linea.estatus}</td>
+                <td>{linea.cantidad}</td>
+                <td>{formatMonto(linea.monto)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td>
+                <strong>Total</strong>
+              </td>
+              <td>
+                <strong>{resumen.numCuentas}</strong>
+              </td>
+              <td>
+                <strong>{formatMonto(resumen.total)}</strong>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p className="cuentaspagar-subtitle" style={{ marginBottom: "15px" }}>
+          En las cuentas "En proceso" solo se paga el saldo pendiente. Se registra
+          una transacción por cada cuenta y se renuevan las vigencias. Si una
+          cuenta falla, no se paga ninguna.
+        </p>
+
+        <div className="cuentaspagar-form-group">
+          <label htmlFor="pagoMasivoFecha">
+            Fecha de pago <span className="required"> *</span>
+          </label>
+          <input
+            type="date"
+            id="pagoMasivoFecha"
+            value={fechaPago}
+            onChange={(e) => setFechaPago(e.target.value)}
+            className={`cuentaspagar-form-control ${errores.fechaPago ? "error" : ""}`}
+          />
+          {errores.fechaPago && (
+            <span className="cuentaspagar-error-message">
+              {errores.fechaPago}
+            </span>
+          )}
+        </div>
+
+        <div className="cuentaspagar-form-group">
+          <label htmlFor="pagoMasivoFormaPago">
+            Forma de pago <span className="required"> *</span>
+          </label>
+          <select
+            id="pagoMasivoFormaPago"
+            value={formaPago}
+            onChange={(e) => setFormaPago(e.target.value)}
+            className={`cuentaspagar-form-control ${errores.formaPago ? "error" : ""}`}
+          >
+            <option value="">Seleccionar forma de pago</option>
+            {Object.entries(formasPago).map(([key, value]) => (
+              <option key={key} value={key}>
+                {value}
+              </option>
+            ))}
+          </select>
+          {errores.formaPago && (
+            <span className="cuentaspagar-error-message">
+              {errores.formaPago}
+            </span>
+          )}
+        </div>
+
+        <div className="cuentaspagar-form-actions">
+          <button
+            type="button"
+            onClick={onClose}
+            className="cuentaspagar-btn cuentaspagar-btn-cancel"
+            disabled={enviando}
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            className="cuentaspagar-btn cuentaspagar-btn-primary"
+            disabled={enviando}
+          >
+            {enviando
+              ? "Iniciando..."
+              : `Pagar ${resumen.numCuentas} cuentas (${formatMonto(resumen.total)})`}
           </button>
         </div>
       </form>
@@ -807,6 +1011,149 @@ const AdminCuentasPagar = () => {
       ...prev,
       [modalType]: { isOpen: false },
     }));
+  };
+
+  // ===================== TSS-008: pago masivo M2M / Movistar =====================
+  const esAdministrador = userRol === "ADMINISTRADOR";
+  const [resumenPagoMasivo, setResumenPagoMasivo] = useState({});
+  const [estadoPagoMasivo, setEstadoPagoMasivo] = useState({});
+  const [modalPagoMasivo, setModalPagoMasivo] = useState({
+    isOpen: false,
+    categoria: null,
+  });
+  const [enviandoPagoMasivo, setEnviandoPagoMasivo] = useState(false);
+  // Ejecuciones cuyo resultado ya se mostró, para no repetir el aviso
+  const ejecucionesNotificadas = useRef(new Set());
+
+  const recargarCuentasPagar = useCallback(async () => {
+    const response = await fetchWithToken(`${API_BASE_URL}/cuentas-por-pagar`);
+    setCuentasPagar(await response.json());
+  }, []);
+
+  const cargarResumenPagoMasivo = useCallback(async () => {
+    if (!esAdministrador) return;
+    const resultados = await Promise.all(
+      CATEGORIAS_PAGO_MASIVO.map(async (categoria) => {
+        try {
+          const resumen = await fetchJsonConMensaje(
+            `${API_BASE_URL}/cuentas-por-pagar/pago-masivo/resumen?categoria=${categoria}`,
+          );
+          return [categoria, resumen];
+        } catch (error) {
+          return [categoria, null];
+        }
+      }),
+    );
+    setResumenPagoMasivo(Object.fromEntries(resultados));
+  }, [esAdministrador]);
+
+  // El resumen se recalcula cada vez que cambia la lista de cuentas
+  useEffect(() => {
+    cargarResumenPagoMasivo();
+  }, [cuentasPagar, cargarResumenPagoMasivo]);
+
+  const pagoMasivoEnCurso = CATEGORIAS_PAGO_MASIVO.some(
+    (c) =>
+      estadoPagoMasivo[c]?.estado === "EN_CURSO" ||
+      resumenPagoMasivo[c]?.enCurso,
+  );
+
+  const mostrarResultadoPagoMasivo = useCallback((estado) => {
+    const nombre = nombreCategoria(estado.categoria);
+    const monto = new Intl.NumberFormat("es-MX", {
+      style: "currency",
+      currency: "MXN",
+    }).format(estado.montoTotal || 0);
+
+    if (estado.estado === "COMPLETADO") {
+      let texto = `Se pagaron ${estado.procesadas} cuentas de ${nombre} por ${monto}. Se registró una transacción por cuenta y se renovaron las vigencias.`;
+      if (estado.generadasPendientesEnPeriodo > 0) {
+        texto += ` ${estado.generadasPendientesEnPeriodo} SIM quedaron con una nueva cuenta con fecha hasta el ${estado.fechaCorte} (tenían más de un periodo de atraso). Esas no se pagaron en este lote.`;
+      }
+      Swal.fire({ icon: "success", title: "Pago masivo completado", text: texto });
+    } else if (estado.estado === "FALLIDO") {
+      const cuenta = estado.errorFolio
+        ? `la cuenta ${estado.errorFolio}${estado.errorNumeroSim ? ` (SIM ${estado.errorNumeroSim})` : ""}`
+        : "una cuenta";
+      Swal.fire({
+        icon: "error",
+        title: "Pago masivo no realizado",
+        text: `No se pagó ninguna cuenta de ${nombre}. Falló ${cuenta}: ${estado.errorMotivo || "error desconocido"}`,
+      });
+    }
+  }, []);
+
+  // Mientras haya un lote en curso, consulta su estado cada 2 s
+  useEffect(() => {
+    if (!esAdministrador || !pagoMasivoEnCurso) return undefined;
+    const intervalo = setInterval(async () => {
+      for (const categoria of CATEGORIAS_PAGO_MASIVO) {
+        try {
+          const estado = await fetchJsonConMensaje(
+            `${API_BASE_URL}/cuentas-por-pagar/pago-masivo/estado?categoria=${categoria}`,
+          );
+          setEstadoPagoMasivo((prev) => ({ ...prev, [categoria]: estado }));
+          const terminado =
+            estado.estado === "COMPLETADO" || estado.estado === "FALLIDO";
+          if (
+            terminado &&
+            !ejecucionesNotificadas.current.has(estado.idEjecucion)
+          ) {
+            ejecucionesNotificadas.current.add(estado.idEjecucion);
+            mostrarResultadoPagoMasivo(estado);
+            await recargarCuentasPagar();
+          }
+        } catch (error) {
+          // Se reintenta en el siguiente ciclo
+        }
+      }
+    }, INTERVALO_ESTADO_PAGO_MASIVO_MS);
+    return () => clearInterval(intervalo);
+  }, [
+    esAdministrador,
+    pagoMasivoEnCurso,
+    mostrarResultadoPagoMasivo,
+    recargarCuentasPagar,
+  ]);
+
+  const abrirPagoMasivo = async (categoria) => {
+    // Recalcula el resumen justo antes de abrir para que el modal muestre lo vigente
+    await cargarResumenPagoMasivo();
+    setModalPagoMasivo({ isOpen: true, categoria });
+  };
+
+  const handleConfirmarPagoMasivo = async ({ categoria, fechaPago, formaPago }) => {
+    const resumen = resumenPagoMasivo[categoria];
+    if (!resumen) return;
+    setEnviandoPagoMasivo(true);
+    try {
+      const estado = await fetchJsonConMensaje(
+        `${API_BASE_URL}/cuentas-por-pagar/pago-masivo`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            categoria,
+            fechaPago,
+            formaPago,
+            idsCuentas: resumen.idsCuentas,
+          }),
+        },
+      );
+      setEstadoPagoMasivo((prev) => ({ ...prev, [categoria]: estado }));
+      setModalPagoMasivo({ isOpen: false, categoria: null });
+    } catch (error) {
+      Swal.fire({
+        icon: error.status === 409 ? "warning" : "error",
+        title: "No se inició el pago masivo",
+        text: error.message,
+      });
+      if (error.status === 409) {
+        setModalPagoMasivo({ isOpen: false, categoria: null });
+        await cargarResumenPagoMasivo();
+      }
+    } finally {
+      setEnviandoPagoMasivo(false);
+    }
   };
 
   const handleMenuNavigation = (menuItem) => {
@@ -1389,6 +1736,32 @@ const AdminCuentasPagar = () => {
                   </p>
                 </div>
                 <div className="cuentaspagar-btn-reporte-container">
+                  {esAdministrador &&
+                    CATEGORIAS_PAGO_MASIVO.map((categoria) => {
+                      const resumen = resumenPagoMasivo[categoria];
+                      const estado = estadoPagoMasivo[categoria];
+                      const corriendo =
+                        estado?.estado === "EN_CURSO" || resumen?.enCurso;
+                      if (!corriendo && !resumen?.visible) return null;
+                      return (
+                        <button
+                          key={categoria}
+                          className="cuentaspagar-btn cuentaspagar-btn-primary"
+                          style={{ marginRight: "10px" }}
+                          onClick={() => abrirPagoMasivo(categoria)}
+                          disabled={pagoMasivoEnCurso || enviandoPagoMasivo}
+                          title={
+                            pagoMasivoEnCurso
+                              ? "Hay un pago masivo en curso"
+                              : `Cuentas con fecha hasta el ${resumen?.fechaCorte}`
+                          }
+                        >
+                          {corriendo
+                            ? `Procesando ${nombreCategoria(categoria)}${estado?.total ? ` ${estado.procesadas}/${estado.total}` : ""}...`
+                            : `Pagar cuentas ${nombreCategoria(categoria)} (${resumen.numSims} SIM)`}
+                        </button>
+                      );
+                    })}
                   <button
                     className="cuentaspagar-btn-reporte"
                     onClick={handleGenerarReporte}
@@ -1660,6 +2033,16 @@ const AdminCuentasPagar = () => {
             onSave={handleMarcarPagada}
             cuenta={modals.marcarPagada.cuenta}
             formasPago={formasPago}
+          />
+
+          <PagoMasivoModal
+            isOpen={modalPagoMasivo.isOpen}
+            onClose={() => setModalPagoMasivo({ isOpen: false, categoria: null })}
+            onConfirm={handleConfirmarPagoMasivo}
+            resumen={resumenPagoMasivo[modalPagoMasivo.categoria]}
+            categoria={modalPagoMasivo.categoria}
+            formasPago={formasPago}
+            enviando={enviandoPagoMasivo}
           />
 
           <ConfirmarEliminacionModal
