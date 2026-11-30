@@ -26,3 +26,7 @@ yarn-error.log*
 # Documentos de análisis y estimación (locales, no versionados)
 /ESTIMACION_TSS_MANAGER.md
 /ANALISIS_TSS_008.md
+
+# Archivos locales del editor/asistente
+.claude/
+CLAUDE.md
