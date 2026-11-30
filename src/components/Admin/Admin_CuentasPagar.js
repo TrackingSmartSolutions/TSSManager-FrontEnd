@@ -1194,9 +1194,13 @@ const AdminCuentasPagar = () => {
     return new Date(dateString).toLocaleDateString("es-MX");
   };
 
-  // Función auxiliar para determinar el estatus real al momento
+  // Función auxiliar para determinar el estatus real al momento.
+  // Una cuenta con abono se muestra "En proceso" aunque haya pasado su fecha (TSS-007).
   const getEstatusReal = (cuenta) => {
     if (cuenta.estatus === "Pagado") return "Pagado";
+    if (cuenta.estatus === "En proceso" || Number(cuenta.montoPagado) > 0) {
+      return "En proceso";
+    }
     if (cuenta.estatus === "Vencida") return "Vencida";
     if (!cuenta.fechaPago) return cuenta.estatus;
 
