@@ -21,6 +21,7 @@ import {
   tieneGrupoFijo,
   recargaDefaultDe,
   etiquetaGrupo,
+  vigenciaPorDefecto,
 } from "./tarifasSim";
 
 const fetchWithToken = async (url, options = {}) => {
@@ -200,6 +201,9 @@ const SimFormModal = ({
           recarga: recargaSinTocar
             ? String(recargaDefaultDe(value))
             : prev.recarga,
+          // TSS-001: en el alta, M2M/Movistar precargan el día de corte del mes siguiente (editable).
+          // En la edición la vigencia no se recalcula.
+          vigencia: sim ? prev.vigencia : vigenciaPorDefecto(value),
         };
       });
     } else {
@@ -214,7 +218,6 @@ const SimFormModal = ({
 
   const validateForm = () => {
     const newErrors = {};
-    const currentDate = new Date().toISOString().split("T")[0];
 
     // Validación del número
     if (!formData.numero.trim()) {
@@ -246,13 +249,7 @@ const SimFormModal = ({
       newErrors.grupo = `Las SIMs ${etiquetaTarifa(formData.tarifa)} deben ir en el ${etiquetaGrupo(grupoFijoDe(formData.tarifa))}`;
     }
 
-    if (
-      formData.responsable === "TSS" &&
-      formData.vigencia &&
-      formData.vigencia < currentDate
-    ) {
-      newErrors.vigencia = "La vigencia no puede ser en el pasado";
-    }
+    // TSS-001: la vigencia puede quedar en el pasado (p. ej. al corregirla al editar la SIM)
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -494,7 +491,6 @@ const SimFormModal = ({
                 value={formData.vigencia}
                 onChange={handleInputChange}
                 className="sim-form-control"
-                min={new Date().toISOString().split("T")[0]}
               />
             </div>
 
