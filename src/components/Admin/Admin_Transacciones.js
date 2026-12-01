@@ -4,8 +4,8 @@ import "./Admin_Transacciones.css";
 import Header from "../Header/Header";
 import Swal from "sweetalert2";
 import deleteIcon from "../../assets/icons/eliminar.png";
-import lupaIcon from "../../assets/icons/lupa.png";
-import descargaIcon from "../../assets/icons/descarga.png";
+import detailsIcon from "../../assets/icons/lupa.png";
+import downloadIcon from "../../assets/icons/descarga.png";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { API_BASE_URL } from "../Config/Config";
@@ -1228,7 +1228,7 @@ const ModalPagoInmediato = ({
   );
 };
 
-// TSS-002: descarga un archivo (blob) con el token; fetchWithToken fuerza JSON.
+// fetchWithToken fuerza JSON; para descargar archivos se usa este
 const fetchArchivoConToken = async (url) => {
   const token = localStorage.getItem("token");
   const response = await fetch(url, {
@@ -1241,7 +1241,7 @@ const fetchArchivoConToken = async (url) => {
   }
   const blob = await response.blob();
   if (blob.size === 0) throw new Error("El archivo está vacío");
-  // El nombre llega en Content-Disposition solo si el backend lo expone por CORS
+  // Content-Disposition solo llega si el backend lo expone por CORS
   const disposition = response.headers.get("Content-Disposition") || "";
   const coincidencia = disposition.match(/filename="?([^";]+)"?/i);
   return { blob, filename: coincidencia ? coincidencia[1] : null };
@@ -1256,7 +1256,7 @@ const descargarBlob = (url, filename) => {
   document.body.removeChild(a);
 };
 
-// TSS-002: visor de PDF (mismo diseño que el de Cuentas por Pagar) sobre el Modal de esta página
+// Mismo visor que Cuentas por Pagar, sobre el Modal de esta página
 const PdfPreviewModal = ({ isOpen, onClose, pdfUrl, onDownload }) => {
   if (!isOpen) return null;
 
@@ -1530,7 +1530,6 @@ const AdminTransacciones = () => {
     }));
   };
 
-  // ===================== TSS-002: comprobantes de pago de CxC =====================
   const [comprobantePreview, setComprobantePreview] = useState({
     isOpen: false,
     url: null,
@@ -2074,34 +2073,34 @@ const AdminTransacciones = () => {
                             </td>
                             <td>{transaccion.notas || "-"}</td>
                             <td>
-                              <div className="transacciones-acciones">
+                              <div className="transacciones-actions">
                                 {transaccion.tipo === "INGRESO" &&
                                   transaccion.tieneComprobante && (
                                     <>
                                       <button
-                                        className="transacciones-action-btn transacciones-comprobante-btn"
+                                        className="transacciones-action-btn transacciones-details-btn"
                                         onClick={() =>
                                           handleVerComprobante(transaccion)
                                         }
-                                        title="Ver comprobante"
+                                        title="Ver comprobante de pago"
                                       >
                                         <img
-                                          src={lupaIcon}
-                                          alt="Ver comprobante"
-                                          className="transacciones-comprobante-icon"
+                                          src={detailsIcon}
+                                          alt="Ver comprobante de pago"
+                                          className="transacciones-action-icon"
                                         />
                                       </button>
                                       <button
-                                        className="transacciones-action-btn transacciones-comprobante-btn"
+                                        className="transacciones-action-btn transacciones-download-btn"
                                         onClick={() =>
                                           handleDescargarComprobante(transaccion)
                                         }
-                                        title="Descargar comprobante"
+                                        title="Descargar comprobante de pago"
                                       >
                                         <img
-                                          src={descargaIcon}
-                                          alt="Descargar comprobante"
-                                          className="transacciones-comprobante-icon"
+                                          src={downloadIcon}
+                                          alt="Descargar comprobante de pago"
+                                          className="transacciones-action-icon"
                                         />
                                       </button>
                                     </>

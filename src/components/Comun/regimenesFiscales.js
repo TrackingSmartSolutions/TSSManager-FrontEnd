@@ -1,5 +1,4 @@
-// Catálogo de regímenes fiscales del SAT usado por clientes (Empresas) y emisores (Facturación).
-// TSS-006: compartido para que los dos usen exactamente las mismas claves.
+// Catálogo de regímenes fiscales del SAT compartido por clientes y emisores.
 
 export const REGIMENES_FISCALES = [
   {
@@ -63,7 +62,7 @@ export const REGIMENES_FISCALES = [
   { clave: "NO_APLICA", descripcion: "No aplica" },
 ];
 
-/** Claves de régimen de personas morales (igual que CalculadoraImpuestosService del backend). */
+/** Igual que CalculadoraImpuestosService del backend. */
 export const REGIMENES_PERSONA_MORAL = [
   "601",
   "603",
@@ -76,21 +75,15 @@ export const REGIMENES_PERSONA_MORAL = [
   "628",
 ];
 
-/** RFC genéricos del SAT: exentos de la validación de largo contra el régimen. */
+/** RFC genéricos del SAT: exentos de la validación contra el régimen. */
 export const RFC_GENERICOS = ["XAXX010101000", "XEXX010101000"];
 
 export const tipoPersonaDeRegimen = (clave) =>
-  REGIMENES_PERSONA_MORAL.includes(String(clave || "").trim()) ? "MORAL" : "FISICA";
+  REGIMENES_PERSONA_MORAL.includes(String(clave || "").trim())
+    ? "MORAL"
+    : "FISICA";
 
-export const descripcionRegimen = (clave) => {
-  const regimen = REGIMENES_FISCALES.find((r) => r.clave === clave);
-  return regimen ? `${regimen.clave} - ${regimen.descripcion}` : clave || "Sin régimen";
-};
-
-/**
- * Valida que el régimen del emisor sea consistente con su RFC (12 = moral, 13 = física).
- * Devuelve el mensaje de error o null si es válido. Los RFC genéricos del SAT quedan exentos.
- */
+/** RFC: 12 caracteres = moral, 13 = física. Devuelve el error o null. */
 export const validarRegimenContraRfc = (regimen, rfc) => {
   if (!regimen) return "El régimen fiscal es obligatorio";
   const rfcLimpio = String(rfc || "").trim().toUpperCase();

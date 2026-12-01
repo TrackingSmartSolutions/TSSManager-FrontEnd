@@ -102,7 +102,6 @@ const SimFormModal = ({
   sim = null,
   onSave,
   equipos,
-  allSims,
 }) => {
   const [formData, setFormData] = useState({
     numero: "",
@@ -184,8 +183,7 @@ const SimFormModal = ({
           recarga: recargaSinTocar
             ? String(recargaDefaultDe(value))
             : prev.recarga,
-          // TSS-001: en el alta, M2M/Movistar precargan el día de corte del mes siguiente (editable).
-          // En la edición la vigencia no se recalcula.
+          // En la edición la vigencia no se recalcula
           vigencia: sim ? prev.vigencia : vigenciaPorDefecto(value),
         };
       });
@@ -218,8 +216,6 @@ const SimFormModal = ({
       if (!formData.equipo) newErrors.equipo = "El equipo es obligatorio";
     }
 
-    // TSS-001: la vigencia puede quedar en el pasado (p. ej. al corregirla al editar la SIM)
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -228,8 +224,7 @@ const SimFormModal = ({
     e.preventDefault();
     if (!validateForm()) return;
 
-    // TSS-003: el grupo sale de la tarifa (Telcel 97, M2M 0, Movistar 98) o es 99 si es de un cliente.
-    // El backend aplica la misma regla; el campo principal ya no se usa.
+    // El backend aplica la misma regla de grupo
     const grupoFinal =
       formData.responsable === "TSS"
         ? grupoFijoDe(formData.tarifa)
@@ -457,7 +452,6 @@ const SimFormModal = ({
               />
             </div>
 
-            {/* TSS-003: el grupo depende solo de la tarifa; ya no hay línea principal */}
             <div className="sim-form-group">
               <label className="sim-form-label">Grupo</label>
               <input
@@ -1197,7 +1191,6 @@ const EquiposSim = () => {
   const navigate = useNavigate();
   const [userRole, setUserRole] = useState("ADMINISTRADOR");
   const [sims, setSims] = useState([]);
-  const [allSims, setAllSims] = useState([]);
   const [equipos, setEquipos] = useState([]);
   const [gruposDisponibles, setGruposDisponibles] = useState([]);
   const [filterGrupo, setFilterGrupo] = useState("");
@@ -1280,7 +1273,7 @@ const EquiposSim = () => {
   const fetchCriticalData = async () => {
     try {
       setIsLoading(true);
-      await Promise.all([fetchAllGroups(), fetchSims(), fetchAllSims()]);
+      await Promise.all([fetchAllGroups(), fetchSims()]);
     } catch (error) {
       console.error("Error loading critical data:", error);
       Swal.fire({
@@ -1342,16 +1335,6 @@ const EquiposSim = () => {
       });
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const fetchAllSims = async () => {
-    try {
-      const response = await fetchWithToken(`${API_BASE_URL}/sims`);
-      const simsData = await response.json();
-      setAllSims(simsData);
-    } catch (error) {
-      console.error("Error loading all SIMs:", error);
     }
   };
 
@@ -1484,7 +1467,7 @@ const EquiposSim = () => {
   };
 
   const fetchData = async () => {
-    await Promise.all([fetchCriticalData(), fetchAllSims()]);
+    await fetchCriticalData();
   };
 
   const openModal = async (modalType, data = {}) => {
@@ -1591,26 +1574,6 @@ const EquiposSim = () => {
         ultimoSaldoRegistrado: existingSim
           ? existingSim.ultimoSaldoRegistrado
           : "Sin registros",
-      };
-
-      if (isNew) {
-        return [simWithEquipo, ...prev];
-      } else {
-        return prev.map((sim) => (sim.id === simData.id ? simWithEquipo : sim));
-      }
-    });
-
-    setAllSims((prev) => {
-      const existingSim = prev.find((s) => s.id === simData.id);
-      const isNew = !existingSim;
-
-      const equipoMapeado = resolverEquipo(simData, existingSim, equipos);
-
-      const simWithEquipo = {
-        ...simData,
-        recarga: simData.recarga,
-        compañia: companiaTarifa(simData.tarifa),
-        equipo: equipoMapeado,
       };
 
       if (isNew) {
@@ -2040,7 +2003,6 @@ const EquiposSim = () => {
             sim={modals.form.sim}
             onSave={handleSaveSim}
             equipos={equipos}
-            allSims={allSims}
           />
           <SaldosSidePanel
             isOpen={modals.saldos.isOpen}

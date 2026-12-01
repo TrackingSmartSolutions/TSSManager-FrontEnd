@@ -302,7 +302,6 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
     } else if (formData.rfc.trim().length > 13) {
       newErrors.rfc = "El RFC no puede tener más de 13 caracteres";
     }
-    // TSS-006: régimen obligatorio y consistente con el largo del RFC
     const errorRegimen = validarRegimenContraRfc(
       formData.regimenFiscal,
       formData.rfc,
@@ -459,7 +458,7 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
         </div>
         <div className="facturacion-form-group">
           <label htmlFor="regimenFiscal">
-            Régimen fiscal <span className="required"> *</span>
+            Régimen Fiscal <span className="required"> *</span>
           </label>
           <select
             id="regimenFiscal"
@@ -467,7 +466,7 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
             onChange={(e) => handleInputChange("regimenFiscal", e.target.value)}
             className={`facturacion-form-control ${errors.regimenFiscal ? "error" : ""}`}
           >
-            <option value="">Seleccione el régimen</option>
+            <option value="">Seleccionar régimen fiscal</option>
             {REGIMENES_FISCALES.filter((r) => r.clave !== "NO_APLICA").map(
               (r) => (
                 <option key={r.clave} value={r.clave}>
@@ -774,7 +773,7 @@ const SolicitudModal = ({
           ...prev,
           subtotal: String(cotizacionSeleccionada.subtotal),
           iva: String(cotizacionSeleccionada.iva),
-          // TSS-006: el total y el importe en letra los calcula el backend según el régimen del emisor
+          // El total y el importe en letra los calcula el backend
         }));
 
         const empresaData = cotizacionSeleccionada.empresaData;
@@ -826,7 +825,6 @@ const SolicitudModal = ({
     if (!formData.claveUnidad)
       newErrors.claveUnidad = "La clave unidad es obligatoria";
     if (!formData.emisor) newErrors.emisor = "El emisor es obligatorio";
-    // TSS-006: una solicitud de factura requiere que el emisor tenga régimen fiscal
     const emisorSeleccionado = emisores.find(
       (e) => String(e.id) === String(formData.emisor),
     );
