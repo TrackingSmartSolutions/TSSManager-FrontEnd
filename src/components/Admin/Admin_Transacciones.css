@@ -418,6 +418,31 @@
   transition: all 0.3s ease;
 }
 
+/* Acciones de comprobante (mismos colores que Cuentas por Cobrar) */
+.transacciones-actions {
+  display: flex;
+  gap: var(--transacciones-spacing-xs);
+  justify-content: center;
+}
+
+.transacciones-details-btn:hover {
+  background-color: rgba(23, 162, 184, 0.1);
+  border-color: #17a2b8;
+}
+
+.transacciones-details-btn .transacciones-action-icon {
+  filter: brightness(0) saturate(100%) invert(47%) sepia(94%) saturate(445%) hue-rotate(144deg) brightness(95%) contrast(91%);
+}
+
+.transacciones-download-btn:hover {
+  background-color: rgba(76, 175, 80, 0.1);
+  border-color: #4caf50;
+}
+
+.transacciones-download-btn .transacciones-action-icon {
+  filter: brightness(0) saturate(100%) invert(44%) sepia(96%) saturate(1237%) hue-rotate(87deg) brightness(98%) contrast(89%);
+}
+
 .transacciones-delete-btn:hover {
   background-color: rgba(244, 67, 54, 0.1);
   border-color: #f44336;

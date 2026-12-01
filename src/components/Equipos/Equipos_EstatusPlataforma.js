@@ -419,7 +419,7 @@ const CheckEquiposSidePanel = ({
     try {
       Swal.fire({
         title: "Consultando plataformas...",
-        text: "Obteniendo estatus en vivo de Tracksolid y WhatsGPS...",
+        text: "Obteniendo estatus en vivo de Tracksolid, WhatsGPS y Fulltrack...",
         allowOutsideClick: false,
         didOpen: () => {
           Swal.showLoading();
@@ -436,12 +436,14 @@ const CheckEquiposSidePanel = ({
           .toUpperCase()
           .replace(/[^A-Z]/g, "");
 
-      const PLATAFORMAS_API = ["TRACKSOLID", "WHATSGPS"];
+      // Fulltrack también consulta los equipos de F/Basic
+      const PLATAFORMAS_API = ["TRACKSOLID", "WHATSGPS", "FULLTRACK", "FBASIC"];
 
       setEquiposStatus((prevStatus) => {
         const newStatus = { ...prevStatus };
         let actualizados = 0;
         let omitidos = 0;
+        let noEncontrados = 0;
 
         equipos.forEach((equipo) => {
           const imeiLimpio = equipo.imei ? String(equipo.imei).trim() : null;
@@ -471,6 +473,7 @@ const CheckEquiposSidePanel = ({
             };
             actualizados++;
           } else {
+            noEncontrados++;
             console.warn(
               `El IMEI ${imeiLimpio} del equipo ${equipo.nombre} no se encontró en las plataformas GPS.`,
             );
@@ -483,7 +486,10 @@ const CheckEquiposSidePanel = ({
           text:
             `Se verificó el estatus de ${actualizados} equipos. ` +
             (omitidos > 0
-              ? `${omitidos} equipos no pertenecen a Tracksolid ni WhatsGPS y deben marcarse manualmente. `
+              ? `${omitidos} equipos no pertenecen a Tracksolid, WhatsGPS ni Fulltrack y deben marcarse manualmente. `
+              : "") +
+            (noEncontrados > 0
+              ? `${noEncontrados} equipos de esas plataformas no se encontraron en su plataforma (o no respondió) y deben revisarse manualmente. `
               : "") +
             "Revisa la tabla y haz clic en Guardar Checklist.",
         });
@@ -700,7 +706,9 @@ const CheckEquiposSidePanel = ({
                                 : "#f0fdf4"
                               : equiposStatus[equipo.id]?.status === false
                                 ? equiposStatus[equipo.id]?.motivo ===
-                                  "Sin reporte en plataforma"
+                                    "Sin reporte en plataforma" ||
+                                  equiposStatus[equipo.id]?.motivo ===
+                                    "Sin respuesta"
                                   ? "#fef08a"
                                   : "#fef2f2"
                                 : "transparent",
@@ -891,6 +899,7 @@ const ConfirmarCambioEstatusModal = ({
     "Falla del equipo",
     "Sin Plataforma",
     "Sin reporte en plataforma",
+    "Sin respuesta",
     "En modo ahorro de energía",
   ];
 

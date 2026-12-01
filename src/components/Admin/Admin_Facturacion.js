@@ -10,6 +10,10 @@ import stampIcon from "../../assets/icons/timbrar.png";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { API_BASE_URL } from "../Config/Config";
+import {
+  REGIMENES_FISCALES,
+  validarRegimenContraRfc,
+} from "../Comun/regimenesFiscales";
 
 const fetchWithToken = async (url, options = {}) => {
   const token = localStorage.getItem("token");
@@ -201,6 +205,7 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
     direccion: "",
     rfc: "",
     telefono: "",
+    regimenFiscal: "",
     constanciaRegimen: null,
     constanciaRegimenUrl: "",
   });
@@ -220,6 +225,7 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
           direccion: emisor.direccion || "",
           rfc: emisor.rfc || "",
           telefono: emisor.telefono || "",
+          regimenFiscal: emisor.regimenFiscal || "",
           constanciaRegimen: null,
           constanciaRegimenUrl: emisor.constanciaRegimenFiscalUrl || "",
         });
@@ -231,6 +237,7 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
           direccion: "",
           rfc: "",
           telefono: "",
+          regimenFiscal: "",
           constanciaRegimen: null,
           constanciaRegimenUrl: "",
         });
@@ -295,6 +302,11 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
     } else if (formData.rfc.trim().length > 13) {
       newErrors.rfc = "El RFC no puede tener más de 13 caracteres";
     }
+    const errorRegimen = validarRegimenContraRfc(
+      formData.regimenFiscal,
+      formData.rfc,
+    );
+    if (errorRegimen) newErrors.regimenFiscal = errorRegimen;
     if (!formData.telefono.trim()) {
       newErrors.telefono = "El teléfono es obligatorio";
     } else if (formData.telefono.trim().length < 10) {
@@ -317,6 +329,7 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
         direccion: formData.direccion,
         rfc: formData.rfc,
         telefono: formData.telefono,
+        regimenFiscal: formData.regimenFiscal,
       };
       formDataToSend.append(
         "emisor",
@@ -441,6 +454,31 @@ const EmisorModal = ({ isOpen, onClose, onSave, emisor = null }) => {
           />
           {errors.rfc && (
             <span className="facturacion-error-message">{errors.rfc}</span>
+          )}
+        </div>
+        <div className="facturacion-form-group">
+          <label htmlFor="regimenFiscal">
+            Régimen Fiscal <span className="required"> *</span>
+          </label>
+          <select
+            id="regimenFiscal"
+            value={formData.regimenFiscal}
+            onChange={(e) => handleInputChange("regimenFiscal", e.target.value)}
+            className={`facturacion-form-control ${errors.regimenFiscal ? "error" : ""}`}
+          >
+            <option value="">Seleccionar régimen fiscal</option>
+            {REGIMENES_FISCALES.filter((r) => r.clave !== "NO_APLICA").map(
+              (r) => (
+                <option key={r.clave} value={r.clave}>
+                  {r.clave} - {r.descripcion}
+                </option>
+              ),
+            )}
+          </select>
+          {errors.regimenFiscal && (
+            <span className="facturacion-error-message">
+              {errors.regimenFiscal}
+            </span>
           )}
         </div>
         <div className="facturacion-form-group">
@@ -731,19 +769,11 @@ const SolicitudModal = ({
         (c) => c.id === parseInt(formData.cotizacion),
       );
       if (cotizacionSeleccionada) {
-        const empresa = cotizacionSeleccionada.empresaData;
-        const regimenRequiereRetencion = ["601", "627"].includes(
-          empresa.regimenFiscal,
-        );
-
         setFormData((prev) => ({
           ...prev,
           subtotal: String(cotizacionSeleccionada.subtotal),
           iva: String(cotizacionSeleccionada.iva),
-          total: regimenRequiereRetencion
-            ? String(cotizacionSeleccionada.total)
-            : String(Number(cotizacionSeleccionada.subtotal) * 1.16),
-          importeLetra: cotizacionSeleccionada.importeLetra,
+          // El total y el importe en letra los calcula el backend
         }));
 
         const empresaData = cotizacionSeleccionada.empresaData;
@@ -795,6 +825,17 @@ const SolicitudModal = ({
     if (!formData.claveUnidad)
       newErrors.claveUnidad = "La clave unidad es obligatoria";
     if (!formData.emisor) newErrors.emisor = "El emisor es obligatorio";
+    const emisorSeleccionado = emisores.find(
+      (e) => String(e.id) === String(formData.emisor),
+    );
+    if (
+      formData.tipo === "SOLICITUD_DE_FACTURA" &&
+      emisorSeleccionado &&
+      !emisorSeleccionado.regimenFiscal
+    ) {
+      newErrors.emisor =
+        "El emisor no tiene régimen fiscal. Captúrelo en el catálogo de emisores.";
+    }
     if (!formData.cuentaPorCobrar)
       newErrors.cuentaPorCobrar = "La cuenta por cobrar es obligatoria";
     if (isEditing && !formData.fechaEmision)
@@ -863,8 +904,6 @@ const SolicitudModal = ({
         cliente: { id: clienteId },
         subtotal: formData.subtotal,
         iva: formData.iva,
-        total: formData.total,
-        importeLetra: formData.importeLetra,
         usoCfdi: formData.usoCfdi,
       };
 

@@ -11,16 +11,16 @@ import balancesIcon from "../../assets/icons/check-saldos.png";
 import { API_BASE_URL } from "../Config/Config";
 import {
   TARIFAS_SIM,
-  GRUPOS_RESERVADOS,
+  GRUPO_CLIENTES,
   getTarifa,
   etiquetaTarifa,
   companiaTarifa,
   usaDatos,
   usaSaldo,
   grupoFijoDe,
-  tieneGrupoFijo,
   recargaDefaultDe,
   etiquetaGrupo,
+  vigenciaPorDefecto,
 } from "./tarifasSim";
 
 const fetchWithToken = async (url, options = {}) => {
@@ -102,8 +102,6 @@ const SimFormModal = ({
   sim = null,
   onSave,
   equipos,
-  gruposDisponibles,
-  allSims,
 }) => {
   const [formData, setFormData] = useState({
     numero: "",
@@ -115,8 +113,6 @@ const SimFormModal = ({
       .join("-"),
     recarga: 50,
     responsable: "TSS",
-    principal: "NO",
-    grupo: "",
     equipo: "",
     contrasena: "tss2025",
   });
@@ -135,13 +131,10 @@ const SimFormModal = ({
             : "",
           recarga: sim.recarga ? sim.recarga.toString() : "50",
           responsable: sim.responsable || "TSS",
-          principal: sim.principal || "NO",
-          grupo: sim.grupo?.toString() || "",
           equipo: imeiActual,
           contrasena: sim.contrasena || "tss2025",
         });
       } else {
-        const hasAvailableGroups = gruposDisponibles.length > 0;
         setFormData({
           numero: "",
           tarifa: "POR_SEGUNDO",
@@ -152,8 +145,6 @@ const SimFormModal = ({
             .join("-"),
           recarga: "50",
           responsable: "TSS",
-          principal: hasAvailableGroups ? "NO" : "SI",
-          grupo: "",
           equipo: "",
           contrasena: "tss2025",
         });
@@ -161,7 +152,7 @@ const SimFormModal = ({
       setErrors({});
       fetchExistingSims();
     }
-  }, [isOpen, sim, gruposDisponibles]);
+  }, [isOpen, sim]);
 
   const fetchExistingSims = async () => {
     try {
@@ -184,22 +175,16 @@ const SimFormModal = ({
       }));
     } else if (name === "tarifa") {
       setFormData((prev) => {
-        const grupoFijo = grupoFijoDe(value);
         const recargaSinTocar =
           parseFloat(prev.recarga) === recargaDefaultDe(prev.tarifa);
         return {
           ...prev,
           tarifa: value,
-          grupo:
-            grupoFijo !== null
-              ? String(grupoFijo)
-              : tieneGrupoFijo(prev.tarifa)
-                ? ""
-                : prev.grupo,
-          principal: grupoFijo !== null ? "NO" : prev.principal,
           recarga: recargaSinTocar
             ? String(recargaDefaultDe(value))
             : prev.recarga,
+          // En la edición la vigencia no se recalcula
+          vigencia: sim ? prev.vigencia : vigenciaPorDefecto(value),
         };
       });
     } else {
@@ -214,7 +199,6 @@ const SimFormModal = ({
 
   const validateForm = () => {
     const newErrors = {};
-    const currentDate = new Date().toISOString().split("T")[0];
 
     // Validación del número
     if (!formData.numero.trim()) {
@@ -232,28 +216,6 @@ const SimFormModal = ({
       if (!formData.equipo) newErrors.equipo = "El equipo es obligatorio";
     }
 
-    if (
-      (!sim || saliendoDeGrupoFijo) &&
-      formData.responsable === "TSS" &&
-      formData.principal === "NO" &&
-      !formData.grupo
-    ) {
-      newErrors.grupo = "El grupo es obligatorio cuando no es principal";
-    } else if (
-      tieneGrupoFijo(formData.tarifa) &&
-      formData.grupo !== String(grupoFijoDe(formData.tarifa))
-    ) {
-      newErrors.grupo = `Las SIMs ${etiquetaTarifa(formData.tarifa)} deben ir en el ${etiquetaGrupo(grupoFijoDe(formData.tarifa))}`;
-    }
-
-    if (
-      formData.responsable === "TSS" &&
-      formData.vigencia &&
-      formData.vigencia < currentDate
-    ) {
-      newErrors.vigencia = "La vigencia no puede ser en el pasado";
-    }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -262,31 +224,11 @@ const SimFormModal = ({
     e.preventDefault();
     if (!validateForm()) return;
 
-    // Determinar el grupo correcto
-    let grupoFinal = null;
-    if (formData.responsable === "TSS") {
-      if (sim) {
-        if (saliendoDeGrupoFijo) {
-          // Sale de un grupo fijo (M2M / Movistar): debe ir a un grupo real o convertirse en principal
-          grupoFinal =
-            formData.principal === "SI"
-              ? null
-              : parseInt(formData.grupo) || null;
-        } else {
-          // Al editar, mantener el grupo original
-          grupoFinal = sim.grupo;
-        }
-      } else {
-        // Al crear nueva SIM
-        if (formData.principal === "SI") {
-          grupoFinal = null;
-        } else {
-          grupoFinal = parseInt(formData.grupo) || null;
-        }
-      }
-    } else {
-      grupoFinal = null;
-    }
+    // El backend aplica la misma regla de grupo
+    const grupoFinal =
+      formData.responsable === "TSS"
+        ? grupoFijoDe(formData.tarifa)
+        : GRUPO_CLIENTES;
 
     // Enviar IMEI en lugar de ID
     let equipoData = null;
@@ -309,7 +251,7 @@ const SimFormModal = ({
       recarga:
         formData.responsable === "TSS" ? parseFloat(formData.recarga) : null,
       responsable: formData.responsable,
-      principal: formData.principal,
+      principal: "NO",
       grupo: grupoFinal,
       equipo: equipoData,
       contrasena: formData.responsable === "TSS" ? formData.contrasena : null,
@@ -374,7 +316,7 @@ const SimFormModal = ({
       // Errores comunes que podemos manejar mejor
       if (errorText.includes("IllegalStateException")) {
         errorText =
-          "No se puede agregar la SIM: posiblemente el grupo está completo o ya existe una SIM principal en ese grupo";
+          "No se pudo guardar la SIM. Verifique los datos capturados";
       } else if (errorText.includes("EntityNotFoundException")) {
         errorText =
           "Equipo no encontrado. Verifique que el equipo existe y está disponible";
@@ -403,9 +345,6 @@ const SimFormModal = ({
   };
 
   const isTssResponsable = formData.responsable === "TSS";
-  const isPrincipal = formData.principal === "SI";
-  const saliendoDeGrupoFijo =
-    !!sim && tieneGrupoFijo(sim.tarifa) && !tieneGrupoFijo(formData.tarifa);
 
   const availableEquipos = equipos.filter(
     (equipo) =>
@@ -494,7 +433,6 @@ const SimFormModal = ({
                 value={formData.vigencia}
                 onChange={handleInputChange}
                 className="sim-form-control"
-                min={new Date().toISOString().split("T")[0]}
               />
             </div>
 
@@ -515,115 +453,23 @@ const SimFormModal = ({
             </div>
 
             <div className="sim-form-group">
-              <label htmlFor="principal" className="sim-form-label">
-                Principal <span className="required"> *</span>
-              </label>
-              <select
-                id="principal"
-                name="principal"
-                value={formData.principal}
-                onChange={handleInputChange}
-                className="sim-form-control"
-                disabled={
-                  !gruposDisponibles.length || tieneGrupoFijo(formData.tarifa)
-                }
-              >
-                <option value="SI">Sí</option>
-                <option value="NO" disabled={!gruposDisponibles.length}>
-                  No
-                </option>
-              </select>
+              <label className="sim-form-label">Grupo</label>
+              <input
+                type="text"
+                value={etiquetaGrupo(grupoFijoDe(formData.tarifa))}
+                className="sim-form-control sim-form-control-disabled"
+                readOnly
+                style={{
+                  backgroundColor: "#f5f5f5",
+                  color: "#6b7280",
+                  border: "1px solid #d1d5db",
+                  opacity: 0.7,
+                }}
+              />
+              <small className="sim-help-text">
+                {`Las SIM ${etiquetaTarifa(formData.tarifa)} van en el ${etiquetaGrupo(grupoFijoDe(formData.tarifa))}`}
+              </small>
             </div>
-
-            {/* Grupo: al crear, o al editar cuando la SIM sale de un grupo fijo (M2M / Movistar) */}
-            {(!sim || saliendoDeGrupoFijo) && (
-              <div className="sim-form-group">
-                <label htmlFor="grupo" className="sim-form-label">
-                  Grupo <span className="required"> *</span>
-                </label>
-                <select
-                  id="grupo"
-                  name="grupo"
-                  value={formData.grupo}
-                  onChange={handleInputChange}
-                  className={`sim-form-control ${errors.grupo ? "sim-form-control-error" : ""} ${tieneGrupoFijo(formData.tarifa) ? "sim-form-control-disabled" : ""}`}
-                  disabled={isPrincipal || tieneGrupoFijo(formData.tarifa)}
-                  required={!isPrincipal}
-                >
-                  <option value="">Seleccionar grupo</option>
-                  {!isPrincipal &&
-                    (tieneGrupoFijo(formData.tarifa) ? (
-                      <option value={grupoFijoDe(formData.tarifa)}>
-                        {etiquetaGrupo(grupoFijoDe(formData.tarifa))}
-                      </option>
-                    ) : (
-                      gruposDisponibles
-                        .filter(
-                          (grupo) => !GRUPOS_RESERVADOS.includes(Number(grupo)),
-                        )
-                        .map((grupo) => {
-                          const simsInGroup = (allSims || []).filter(
-                            (s) => s.grupo === grupo,
-                          );
-                          const principalCount = simsInGroup.filter(
-                            (s) => s.principal === "SI",
-                          ).length;
-                          const nonPrincipalCount = simsInGroup.filter(
-                            (s) => s.principal === "NO",
-                          ).length;
-                          const remaining =
-                            6 - (principalCount + nonPrincipalCount);
-
-                          if (remaining <= 0) return null;
-
-                          return (
-                            <option key={grupo} value={grupo}>
-                              Grupo {grupo} ({remaining}/6)
-                            </option>
-                          );
-                        })
-                        .filter((option) => option !== null)
-                    ))}
-                </select>
-                {!isPrincipal && (
-                  <small className="sim-help-text">
-                    {tieneGrupoFijo(formData.tarifa)
-                      ? `Las SIMs ${etiquetaTarifa(formData.tarifa)} van en el ${etiquetaGrupo(grupoFijoDe(formData.tarifa))}`
-                      : "Seleccione un grupo disponible"}
-                  </small>
-                )}
-                {errors.grupo && (
-                  <span className="sim-form-error">{errors.grupo}</span>
-                )}
-              </div>
-            )}
-
-            {/* Mostrar grupo actual solo como información en modo edición */}
-            {sim && isTssResponsable && !saliendoDeGrupoFijo && (
-              <div className="sim-form-group">
-                <label className="sim-form-label">Grupo actual</label>
-                <input
-                  type="text"
-                  value={
-                    // Si cambian a una tarifa de grupo fijo, se muestra el grupo al que irá
-                    tieneGrupoFijo(formData.tarifa)
-                      ? etiquetaGrupo(grupoFijoDe(formData.tarifa))
-                      : etiquetaGrupo(sim.grupo)
-                  }
-                  className="sim-form-control sim-form-control-disabled"
-                  readOnly
-                  style={{
-                    backgroundColor: "#f5f5f5",
-                    color: "#6b7280",
-                    border: "1px solid #d1d5db",
-                    opacity: 0.7,
-                  }}
-                />
-                <small className="sim-help-text">
-                  El grupo se mantiene sin cambios al editar
-                </small>
-              </div>
-            )}
 
             <div className="sim-form-group">
               <label htmlFor="contrasena" className="sim-form-label">
@@ -800,16 +646,6 @@ const SimDetailsModal = ({ isOpen, onClose, sim = null, equipos }) => {
               <input
                 type="text"
                 value={sim.recarga ? `$${sim.recarga}` : "N/A"}
-                className="sim-form-control"
-                readOnly
-              />
-            </div>
-
-            <div className="sim-form-group">
-              <label className="sim-form-label">Principal</label>
-              <input
-                type="text"
-                value={sim.principal || ""}
                 className="sim-form-control"
                 readOnly
               />
@@ -1355,7 +1191,6 @@ const EquiposSim = () => {
   const navigate = useNavigate();
   const [userRole, setUserRole] = useState("ADMINISTRADOR");
   const [sims, setSims] = useState([]);
-  const [allSims, setAllSims] = useState([]);
   const [equipos, setEquipos] = useState([]);
   const [gruposDisponibles, setGruposDisponibles] = useState([]);
   const [filterGrupo, setFilterGrupo] = useState("");
@@ -1438,7 +1273,7 @@ const EquiposSim = () => {
   const fetchCriticalData = async () => {
     try {
       setIsLoading(true);
-      await Promise.all([fetchAllGroups(), fetchSims(), fetchAllSims()]);
+      await Promise.all([fetchAllGroups(), fetchSims()]);
     } catch (error) {
       console.error("Error loading critical data:", error);
       Swal.fire({
@@ -1500,16 +1335,6 @@ const EquiposSim = () => {
       });
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const fetchAllSims = async () => {
-    try {
-      const response = await fetchWithToken(`${API_BASE_URL}/sims`);
-      const simsData = await response.json();
-      setAllSims(simsData);
-    } catch (error) {
-      console.error("Error loading all SIMs:", error);
     }
   };
 
@@ -1642,7 +1467,7 @@ const EquiposSim = () => {
   };
 
   const fetchData = async () => {
-    await Promise.all([fetchCriticalData(), fetchAllSims()]);
+    await fetchCriticalData();
   };
 
   const openModal = async (modalType, data = {}) => {
@@ -1749,26 +1574,6 @@ const EquiposSim = () => {
         ultimoSaldoRegistrado: existingSim
           ? existingSim.ultimoSaldoRegistrado
           : "Sin registros",
-      };
-
-      if (isNew) {
-        return [simWithEquipo, ...prev];
-      } else {
-        return prev.map((sim) => (sim.id === simData.id ? simWithEquipo : sim));
-      }
-    });
-
-    setAllSims((prev) => {
-      const existingSim = prev.find((s) => s.id === simData.id);
-      const isNew = !existingSim;
-
-      const equipoMapeado = resolverEquipo(simData, existingSim, equipos);
-
-      const simWithEquipo = {
-        ...simData,
-        recarga: simData.recarga,
-        compañia: companiaTarifa(simData.tarifa),
-        equipo: equipoMapeado,
       };
 
       if (isNew) {
@@ -2097,7 +1902,6 @@ const EquiposSim = () => {
                         <th>Recarga</th>
                         <th>Responsable</th>
                         <th>Grupo</th>
-                        <th>Principal</th>
                         <th>Equipo</th>
                         <th>Último saldo registrado</th>
                         <th>Contraseña</th>
@@ -2121,17 +1925,6 @@ const EquiposSim = () => {
                           <td>{sim.recarga ? `$${sim.recarga}` : "N/A"}</td>
                           <td>{sim.responsable}</td>
                           <td>{etiquetaGrupo(sim.grupo)}</td>
-                          <td>
-                            <span
-                              className={
-                                sim.principal === "SI"
-                                  ? "sim-principal-si"
-                                  : "sim-principal-no"
-                              }
-                            >
-                              {sim.principal}
-                            </span>
-                          </td>
                           <td>{sim.equipo?.nombre || "N/A"}</td>
                           <td className={getSaldoClassName(sim)}>
                             {sim.ultimoSaldoRegistrado || "Sin registros"}
@@ -2192,7 +1985,7 @@ const EquiposSim = () => {
                       ))}
                       {sims.length === 0 && (
                         <tr>
-                          <td colSpan="12" className="sim-no-data">
+                          <td colSpan="11" className="sim-no-data">
                             No se encontraron SIMs
                           </td>
                         </tr>
@@ -2210,8 +2003,6 @@ const EquiposSim = () => {
             sim={modals.form.sim}
             onSave={handleSaveSim}
             equipos={equipos}
-            gruposDisponibles={gruposDisponibles}
-            allSims={allSims}
           />
           <SaldosSidePanel
             isOpen={modals.saldos.isOpen}
