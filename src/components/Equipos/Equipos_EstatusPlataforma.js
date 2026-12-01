@@ -436,7 +436,7 @@ const CheckEquiposSidePanel = ({
           .toUpperCase()
           .replace(/[^A-Z]/g, "");
 
-      // TSS-005: Fulltrack consulta los equipos de las plataformas "Fulltrack" y "F/Basic"
+      // Fulltrack también consulta los equipos de F/Basic
       const PLATAFORMAS_API = ["TRACKSOLID", "WHATSGPS", "FULLTRACK", "FBASIC"];
 
       setEquiposStatus((prevStatus) => {

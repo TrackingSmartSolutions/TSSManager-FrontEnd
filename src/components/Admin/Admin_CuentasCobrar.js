@@ -830,7 +830,7 @@ const SolicitudModal = ({
         return;
       }
 
-      // TSS-006: los impuestos y el total los calcula el backend según el régimen del emisor
+      // Los impuestos y el total los calcula el backend
       const emisorSeleccionado = emisores.find(
         (e) => String(e.id) === String(formData.emisor),
       );

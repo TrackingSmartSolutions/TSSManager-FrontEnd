@@ -1,5 +1,4 @@
 export const GRUPO_CLIENTES = 99;
-// TSS-003: todas las SIM Telcel van en un solo grupo
 export const GRUPO_TELCEL = 97;
 
 export const TARIFAS_SIM = {
@@ -41,13 +40,6 @@ export const TARIFAS_SIM = {
   },
 };
 
-export const GRUPOS_RESERVADOS = [
-  ...Object.values(TARIFAS_SIM)
-    .map((t) => t.grupoFijo)
-    .filter((g) => g !== null),
-  GRUPO_CLIENTES,
-];
-
 export const getTarifa = (clave) => TARIFAS_SIM[clave] || null;
 
 export const etiquetaTarifa = (clave) =>
@@ -64,8 +56,6 @@ export const grupoFijoDe = (clave) => {
   return grupo === undefined ? null : grupo;
 };
 
-export const tieneGrupoFijo = (clave) => grupoFijoDe(clave) !== null;
-
 export const recargaDefaultDe = (clave) =>
   getTarifa(clave)?.recargaDefault ?? 50;
 
@@ -77,7 +67,7 @@ export const etiquetaGrupo = (grupo) => {
   return tarifa ? `Grupo ${numero} (${tarifa.compania})` : `Grupo ${numero}`;
 };
 
-// --- Día de corte (TSS-001): M2M el 10, Movistar el 5; Telcel no tiene (ciclo de +30 días) ---
+// Día de corte: Telcel no tiene (ciclo de +30 días)
 
 export const diaCorteDe = (clave) => getTarifa(clave)?.diaCorte ?? null;
 
@@ -104,7 +94,7 @@ export const corteMesSiguiente = (fechaISO, clave) => {
   return `${siguienteAnio}-${pad2(siguienteMes)}-${pad2(dia)}`;
 };
 
-/** Vigencia por defecto en el alta: corte del mes siguiente (M2M/Movistar) o hoy (Telcel). */
+/** Vigencia por defecto: corte del mes siguiente o, en Telcel, hoy. */
 export const vigenciaPorDefecto = (clave) => {
   const hoy = hoyMexico();
   return tieneDiaCorte(clave) ? corteMesSiguiente(hoy, clave) : hoy;
