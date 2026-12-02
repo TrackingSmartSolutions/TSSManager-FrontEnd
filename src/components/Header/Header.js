@@ -56,7 +56,7 @@ const Header = ({ logoUrl }) => {
   const touchHandledRef = useRef(false);
   const logoErrorHandled = useRef(false);
   const HELP_URL =
-    "https://drive.google.com/file/d/1nlhG9FN4ME0J5SMs5Y5dxS2KSc7IsBtk/view?usp=sharing";
+    "https://drive.google.com/file/d/18vuNQivbpO7GVHsa7Ju18yGH02m0PuiL/view?usp=sharing";
 
   const preloadImage = (url) => {
     return new Promise((resolve, reject) => {
