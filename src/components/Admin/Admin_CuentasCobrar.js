@@ -158,7 +158,9 @@ const ComprobanteModal = ({ isOpen, onClose, onSave, cuenta }) => {
     if (isOpen) {
       setFormData({
         montoPago: saldoPendiente.toString(),
-        fechaPago: new Date().toISOString().split("T")[0],
+        fechaPago: new Date().toLocaleDateString("en-CA", {
+          timeZone: "America/Mexico_City",
+        }),
         comprobantePago: null,
         categoriaId: "",
       });
@@ -529,7 +531,7 @@ const SolicitudModal = ({
   const [formData, setFormData] = useState({
     id: null,
     cotizacion: "",
-    fechaEmision: new Date().toISOString().split("T")[0],
+    fechaEmision: new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }),
     metodoPago: "",
     formaPago: "",
     tipo: "",
@@ -676,7 +678,7 @@ const SolicitudModal = ({
         setFormData({
           id: null,
           cotizacion: preloadedCotizacion.id,
-          fechaEmision: new Date().toISOString().split("T")[0],
+          fechaEmision: new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }),
           metodoPago: "",
           formaPago: "",
           tipo: "",
@@ -719,7 +721,7 @@ const SolicitudModal = ({
         setFormData({
           id: null,
           cotizacion: "",
-          fechaEmision: new Date().toISOString().split("T")[0],
+          fechaEmision: new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }),
           metodoPago: "",
           formaPago: "",
           tipo: "",
@@ -2502,7 +2504,7 @@ const AdminCuentasCobrar = () => {
                     </div>
 
                     <div className="cuentascobrar-filter-container cuentascobrar-date-filter">
-                      <label>Filtrar por fecha de pago:</label>
+                      <label>Filtrar por fecha de cobro:</label>
                       <div className="cuentascobrar-date-picker-container">
                         <DatePicker
                           selectsRange={true}
@@ -2527,7 +2529,7 @@ const AdminCuentasCobrar = () => {
                     <thead className="cuentascobrar-table-header-fixed">
                       <tr>
                         <th>Folio</th>
-                        <th>Fecha de Pago</th>
+                        <th>Fecha de cobro</th>
                         <th>Cliente</th>
                         <th>Estatus</th>
                         <th>Esquema</th>
