@@ -6,9 +6,16 @@ import Swal from "sweetalert2";
 import deleteIcon from "../../assets/icons/eliminar.png";
 import editIcon from "../../assets/icons/editar.png";
 import checkIcon from "../../assets/icons/check.png";
+import detailsIcon from "../../assets/icons/lupa.png";
+import downloadIcon from "../../assets/icons/descarga.png";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { API_BASE_URL } from "../Config/Config";
+import {
+  fetchArchivoConToken,
+  descargarBlob,
+  validarArchivoComprobante,
+} from "./archivosComprobante";
 import { hoyMexico } from "../Equipos/tarifasSim";
 
 const fetchWithToken = async (url, options = {}) => {
@@ -81,11 +88,19 @@ const Modal = ({
 };
 
 // Modal para Marcar como Pagada
-const MarcarPagadaModal = ({ isOpen, onClose, onSave, cuenta, formasPago }) => {
+const MarcarPagadaModal = ({
+  isOpen,
+  onClose,
+  onSave,
+  cuenta,
+  formasPago,
+  permitirComprobante = false,
+}) => {
   const [formData, setFormData] = useState({
     montoPago: "",
     formaPago: "",
     cantidadCreditos: "",
+    comprobante: null,
   });
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,10 +123,25 @@ const MarcarPagadaModal = ({ isOpen, onClose, onSave, cuenta, formasPago }) => {
         montoPago: saldoPendiente.toString(),
         formaPago: cuenta.formaPago || "",
         cantidadCreditos: "",
+        comprobante: null,
       });
       setErrors({});
     }
   }, [isOpen, cuenta]);
+
+  const handleComprobanteChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const error = validarArchivoComprobante(file);
+    if (error) {
+      e.target.value = "";
+      setFormData((prev) => ({ ...prev, comprobante: null }));
+      setErrors((prev) => ({ ...prev, comprobante: error }));
+      return;
+    }
+    setFormData((prev) => ({ ...prev, comprobante: file }));
+    setErrors((prev) => ({ ...prev, comprobante: "" }));
+  };
 
   const handleInputChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -161,6 +191,7 @@ const MarcarPagadaModal = ({ isOpen, onClose, onSave, cuenta, formasPago }) => {
             ? parseFloat(formData.cantidadCreditos)
             : null,
           fechaPago: cuenta.fechaPago,
+          comprobante: permitirComprobante ? formData.comprobante : null,
         };
         await onSave(cuentaActualizada);
         onClose();
@@ -289,6 +320,36 @@ const MarcarPagadaModal = ({ isOpen, onClose, onSave, cuenta, formasPago }) => {
           )}
         </div>
 
+        {permitirComprobante && (
+          <div className="cuentaspagar-form-group">
+            <label htmlFor="comprobantePagoCxP">Comprobante de pago</label>
+            <div className="cuentaspagar-file-upload">
+              <input
+                type="file"
+                id="comprobantePagoCxP"
+                onChange={handleComprobanteChange}
+                accept="application/pdf"
+                className="cuentaspagar-file-input"
+              />
+              <div className="cuentaspagar-file-upload-area">
+                <div className="cuentaspagar-file-upload-text">
+                  {formData.comprobante
+                    ? formData.comprobante.name
+                    : "Arrastra y suelta tu archivo aquí (opcional)"}
+                </div>
+                <div className="cuentaspagar-file-upload-subtext">
+                  PDF máx. 5MB
+                </div>
+              </div>
+            </div>
+            {errors.comprobante && (
+              <span className="cuentaspagar-error-message">
+                {errors.comprobante}
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="cuentaspagar-form-actions">
           <button
             type="button"
@@ -320,10 +381,11 @@ const nombreCategoria = (categoria) => NOMBRE_CATEGORIA[categoria] || categoria;
 // Igual que fetchWithToken, pero devuelve el mensaje de error del backend
 const fetchJsonConMensaje = async (url, options = {}) => {
   const token = localStorage.getItem("token");
+  const esFormData = options.body instanceof FormData;
   const response = await fetch(url, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(esFormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
@@ -839,14 +901,22 @@ const RegenerarModal = ({ isOpen, onClose, onConfirm, cuenta }) => {
 };
 
 // Modal de Vista Previa del PDF
-const PdfPreviewModal = ({ isOpen, onClose, pdfUrl, onDownload, filename }) => {
+const PdfPreviewModal = ({
+  isOpen,
+  onClose,
+  pdfUrl,
+  onDownload,
+  filename,
+  title = "Vista previa",
+  iframeTitle = "Vista Previa del Reporte",
+}) => {
   if (!isOpen) return null;
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Vista previa"
+      title={title}
       size="xl"
       closeOnOverlayClick={false}
     >
@@ -888,7 +958,7 @@ const PdfPreviewModal = ({ isOpen, onClose, pdfUrl, onDownload, filename }) => {
         >
           <iframe
             src={`${pdfUrl}#view=FitH&navpanes=0&toolbar=0`}
-            title="Vista Previa del Reporte"
+            title={iframeTitle}
             width="100%"
             height="100%"
             style={{ border: "none", height: "75vh" }}
@@ -948,6 +1018,11 @@ const AdminCuentasPagar = () => {
   const [fechaInicio, fechaFin] = rangoFechas;
   const [filtroCuenta, setFiltroCuenta] = useState("");
   const [pdfPreview, setPdfPreview] = useState({
+    isOpen: false,
+    url: null,
+    filename: "",
+  });
+  const [comprobantePreview, setComprobantePreview] = useState({
     isOpen: false,
     url: null,
     filename: "",
@@ -1197,22 +1272,40 @@ const AdminCuentasPagar = () => {
 
   const handleMarcarPagada = async (cuentaActualizada) => {
     try {
-      const response = await fetchWithToken(
-        `${API_BASE_URL}/cuentas-por-pagar/marcar-como-pagada`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            id: cuentaActualizada.id,
-            montoPago: cuentaActualizada.montoPago,
-            monto: cuentaActualizada.monto,
-            formaPago: cuentaActualizada.formaPago,
-            usuarioId: 1,
-            cantidadCreditos: cuentaActualizada.cantidadCreditos,
-          }),
-        },
-      );
+      let pagoRegistrado;
+      if (cuentaActualizada.comprobante) {
+        const formData = new FormData();
+        formData.append("montoPago", cuentaActualizada.montoPago);
+        formData.append("formaPago", cuentaActualizada.formaPago);
+        formData.append("usuarioId", 1);
+        if (cuentaActualizada.cantidadCreditos != null) {
+          formData.append("cantidadCreditos", cuentaActualizada.cantidadCreditos);
+        }
+        formData.append("comprobante", cuentaActualizada.comprobante);
+        await fetchJsonConMensaje(
+          `${API_BASE_URL}/cuentas-por-pagar/${cuentaActualizada.id}/marcar-como-pagada-con-comprobante`,
+          { method: "POST", body: formData },
+        );
+        pagoRegistrado = true;
+      } else {
+        const response = await fetchWithToken(
+          `${API_BASE_URL}/cuentas-por-pagar/marcar-como-pagada`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              id: cuentaActualizada.id,
+              montoPago: cuentaActualizada.montoPago,
+              monto: cuentaActualizada.monto,
+              formaPago: cuentaActualizada.formaPago,
+              usuarioId: 1,
+              cantidadCreditos: cuentaActualizada.cantidadCreditos,
+            }),
+          },
+        );
+        pagoRegistrado = response.status === 204;
+      }
 
-      if (response.status === 204) {
+      if (pagoRegistrado) {
         const cuentaActualizadaResponse = await fetchWithToken(
           `${API_BASE_URL}/cuentas-por-pagar`,
         );
@@ -1258,9 +1351,56 @@ const AdminCuentasPagar = () => {
       Swal.fire({
         icon: "error",
         title: "Error",
-        text: "No se pudo marcar como pagada",
+        text:
+          cuentaActualizada.comprobante && error.message
+            ? error.message
+            : "No se pudo marcar como pagada",
       });
     }
+  };
+
+  const obtenerComprobanteCxP = async (cuenta) => {
+    try {
+      const { blob, filename } = await fetchArchivoConToken(
+        `${API_BASE_URL}/cuentas-por-pagar/${cuenta.id}/download-comprobante`,
+      );
+      return {
+        url: window.URL.createObjectURL(blob),
+        filename: filename || `comprobante_CxP-${cuenta.id}.pdf`,
+      };
+    } catch (error) {
+      Swal.fire({
+        icon: "error",
+        title: "Comprobante no disponible",
+        text:
+          error.status === 404
+            ? "El comprobante no está disponible."
+            : `No se pudo obtener el comprobante: ${error.message}`,
+      });
+      return null;
+    }
+  };
+
+  const handleVerComprobante = async (cuenta) => {
+    const comprobante = await obtenerComprobanteCxP(cuenta);
+    if (comprobante) {
+      setComprobantePreview({ isOpen: true, ...comprobante });
+    }
+  };
+
+  const handleDescargarComprobante = async (cuenta) => {
+    const comprobante = await obtenerComprobanteCxP(cuenta);
+    if (comprobante) {
+      descargarBlob(comprobante.url, comprobante.filename);
+      window.URL.revokeObjectURL(comprobante.url);
+    }
+  };
+
+  const handleCerrarComprobante = () => {
+    if (comprobantePreview.url) {
+      window.URL.revokeObjectURL(comprobantePreview.url);
+    }
+    setComprobantePreview({ isOpen: false, url: null, filename: "" });
   };
 
   const handleDeleteCuenta = (cuenta) => {
@@ -1997,6 +2137,37 @@ const AdminCuentasPagar = () => {
                                         />
                                       </button>
                                     )}
+                                  {cuenta.estatus === "Pagado" &&
+                                    cuenta.tieneComprobante && (
+                                      <>
+                                        <button
+                                          className="cuentaspagar-action-btn cuentaspagar-details-btn"
+                                          onClick={() =>
+                                            handleVerComprobante(cuenta)
+                                          }
+                                          title="Ver comprobante de pago"
+                                        >
+                                          <img
+                                            src={detailsIcon}
+                                            alt="Ver comprobante de pago"
+                                            className="cuentaspagar-action-icon"
+                                          />
+                                        </button>
+                                        <button
+                                          className="cuentaspagar-action-btn cuentaspagar-download-btn"
+                                          onClick={() =>
+                                            handleDescargarComprobante(cuenta)
+                                          }
+                                          title="Descargar comprobante de pago"
+                                        >
+                                          <img
+                                            src={downloadIcon}
+                                            alt="Descargar comprobante de pago"
+                                            className="cuentaspagar-action-icon"
+                                          />
+                                        </button>
+                                      </>
+                                    )}
                                 </div>
                               </td>
                             </tr>
@@ -2042,6 +2213,7 @@ const AdminCuentasPagar = () => {
             onClose={() => closeModal("marcarPagada")}
             onSave={handleMarcarPagada}
             cuenta={modals.marcarPagada.cuenta}
+            permitirComprobante
             formasPago={formasPago}
           />
 
@@ -2093,6 +2265,18 @@ const AdminCuentasPagar = () => {
             pdfUrl={pdfPreviewResumido.url}
             onDownload={handleDownloadFromPreviewResumido}
             filename={pdfPreviewResumido.filename}
+          />
+
+          <PdfPreviewModal
+            isOpen={comprobantePreview.isOpen}
+            onClose={handleCerrarComprobante}
+            pdfUrl={comprobantePreview.url}
+            onDownload={() =>
+              descargarBlob(comprobantePreview.url, comprobantePreview.filename)
+            }
+            filename={comprobantePreview.filename}
+            title="Comprobante de pago"
+            iframeTitle="Vista previa del comprobante"
           />
         </main>
       </div>

@@ -9,6 +9,7 @@ import downloadIcon from "../../assets/icons/descarga.png";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { API_BASE_URL } from "../Config/Config";
+import { fetchArchivoConToken, descargarBlob } from "./archivosComprobante";
 
 const fetchWithToken = async (url, options = {}) => {
   const token = localStorage.getItem("token");
@@ -1228,34 +1229,6 @@ const ModalPagoInmediato = ({
   );
 };
 
-// fetchWithToken fuerza JSON; para descargar archivos se usa este
-const fetchArchivoConToken = async (url) => {
-  const token = localStorage.getItem("token");
-  const response = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!response.ok) {
-    const error = new Error(`Error en la solicitud: ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  const blob = await response.blob();
-  if (blob.size === 0) throw new Error("El archivo está vacío");
-  // Content-Disposition solo llega si el backend lo expone por CORS
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const coincidencia = disposition.match(/filename="?([^";]+)"?/i);
-  return { blob, filename: coincidencia ? coincidencia[1] : null };
-};
-
-const descargarBlob = (url, filename) => {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-};
-
 // Mismo visor que Cuentas por Pagar, sobre el Modal de esta página
 const PdfPreviewModal = ({ isOpen, onClose, pdfUrl, onDownload }) => {
   if (!isOpen) return null;
@@ -1537,14 +1510,18 @@ const AdminTransacciones = () => {
   });
 
   const obtenerComprobante = async (transaccion) => {
+    const esCxP = transaccion.origenComprobante === "CXP";
+    const endpoint = esCxP
+      ? `${API_BASE_URL}/transacciones/${transaccion.id}/download-comprobante`
+      : `${API_BASE_URL}/cuentas-por-cobrar/${transaccion.cuentaPorCobrarId}/download-comprobante`;
+    const nombrePorDefecto = esCxP
+      ? `comprobante_CxP-${transaccion.cuentaPorPagarId}.pdf`
+      : `comprobante_CxC-${transaccion.cuentaPorCobrarId}.pdf`;
     try {
-      const { blob, filename } = await fetchArchivoConToken(
-        `${API_BASE_URL}/cuentas-por-cobrar/${transaccion.cuentaPorCobrarId}/download-comprobante`,
-      );
+      const { blob, filename } = await fetchArchivoConToken(endpoint);
       return {
         url: window.URL.createObjectURL(blob),
-        filename:
-          filename || `comprobante_CxC-${transaccion.cuentaPorCobrarId}.pdf`,
+        filename: filename || nombrePorDefecto,
       };
     } catch (error) {
       Swal.fire({
@@ -2074,8 +2051,7 @@ const AdminTransacciones = () => {
                             <td>{transaccion.notas || "-"}</td>
                             <td>
                               <div className="transacciones-actions">
-                                {transaccion.tipo === "INGRESO" &&
-                                  transaccion.tieneComprobante && (
+                                {transaccion.tieneComprobante && (
                                     <>
                                       <button
                                         className="transacciones-action-btn transacciones-details-btn"
