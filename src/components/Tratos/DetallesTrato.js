@@ -42,6 +42,43 @@ const fetchWithToken = async (url, options = {}) => {
   return response;
 };
 
+const solicitarJson = async (url, options = {}) => {
+  const token = localStorage.getItem("token");
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const mensaje = data?.error
+      || (response.status === 403 ? "No tiene permiso para realizar esta acción" : `Error ${response.status}`);
+    const error = new Error(mensaje);
+    error.bloqueos = data?.bloqueos || [];
+    throw error;
+  }
+  return data;
+};
+
+const escaparHtml = (texto) => String(texto ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;");
+
+const formatoMoneda = (valor) => valor === null || valor === undefined
+  ? "—"
+  : Number(valor).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+
+const ESTATUS_CXC = {
+  PENDIENTE: "Pendiente",
+  EN_PROCESO: "En proceso",
+  PAGADO: "Pagado",
+  VENCIDA: "Vencida",
+};
+
 const fetchTrato = async (id) => {
   try {
     const response = await fetchWithToken(`${API_BASE_URL}/tratos/${id}`);
@@ -2710,7 +2747,7 @@ const AgregarInteraccionModal = ({ isOpen, onClose, onSave, tratoId, onCreateAct
 };
 
 // Modal para editar trato
-const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) => {
+const EditarTratoModal = ({ isOpen, onClose, onSave, onTraspasoRealizado, trato, users, companies }) => {
   const [formData, setFormData] = useState({
     propietario: "",
     nombreTrato: "",
@@ -2722,6 +2759,21 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
   });
   const [errors, setErrors] = useState({});
   const [contacts, setContacts] = useState([]);
+  const [sinContactosDestino, setSinContactosDestino] = useState(false);
+  const [traspaso, setTraspaso] = useState(null);
+  const [procesando, setProcesando] = useState(false);
+  const cargaContactosRef = useRef(0);
+  const esAdmin = localStorage.getItem("userRol") === "ADMINISTRADOR";
+
+  const empresaSeleccionada = companies.find(c => c.nombre === formData.nombreEmpresa);
+  const empresaCambiada = !!trato && !!empresaSeleccionada && empresaSeleccionada.id !== trato.empresaId;
+
+  useEffect(() => {
+    if (isOpen) {
+      setTraspaso(null);
+      setSinContactosDestino(false);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (trato && isOpen && trato.id && companies.length > 0 && users.length > 0) {
@@ -2750,12 +2802,21 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
   }, [trato, isOpen, companies, users]);
 
   const loadContacts = async (empresaNombre) => {
+    const carga = ++cargaContactosRef.current;
+    setContacts([]);
+    setSinContactosDestino(false);
     try {
       const company = companies.find(c => c.nombre === empresaNombre);
       if (company) {
         const response = await fetchWithToken(`${API_BASE_URL}/empresas/${company.id}/contactos`);
         const contactsData = await response.json();
+        if (carga !== cargaContactosRef.current) return;
         setContacts(contactsData.map(c => ({ id: c.id, nombre: c.nombre })));
+        if (company.id !== trato.empresaId) {
+          setFormData(prev => ({ ...prev, nombreContacto: "" }));
+          setSinContactosDestino(contactsData.length === 0);
+          return;
+        }
         const defaultContact = contactsData.find(c => c.nombre === trato.contacto?.nombre);
         if (defaultContact) {
           setFormData(prev => ({ ...prev, nombreContacto: defaultContact.nombre }));
@@ -2774,8 +2835,46 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
       setErrors((prev) => ({ ...prev, [field]: "" }));
     }
     if (field === "nombreEmpresa") {
-      loadContacts(value);
       setFormData((prev) => ({ ...prev, nombreContacto: "" }));
+      loadContacts(value);
+    }
+  };
+
+  const solicitarVistaPrevia = async (payload) => {
+    setProcesando(true);
+    try {
+      const preview = await solicitarJson(
+        `${API_BASE_URL}/tratos/${trato.id}/traspaso/vista-previa?empresaDestinoId=${payload.empresaDestinoId}&contactoDestinoId=${payload.contactoDestinoId}`
+      );
+      setTraspaso({ preview, payload });
+    } catch (error) {
+      Swal.fire({ title: "No se puede traspasar", text: error.message, icon: "error" });
+    } finally {
+      setProcesando(false);
+    }
+  };
+
+  const confirmarTraspaso = async () => {
+    setProcesando(true);
+    try {
+      const resultado = await solicitarJson(`${API_BASE_URL}/tratos/${trato.id}/traspaso`, {
+        method: "POST",
+        body: JSON.stringify(traspaso.payload),
+      });
+      setTraspaso(null);
+      onClose();
+      await onTraspasoRealizado(resultado);
+    } catch (error) {
+      const detalle = error.bloqueos.length > 0
+        ? `<ul style="text-align:left">${error.bloqueos.map(b => `<li>${escaparHtml(b)}</li>`).join("")}</ul>`
+        : `<p>${escaparHtml(error.message)}</p>`;
+      Swal.fire({
+        title: "No se realizó el traspaso",
+        html: `${detalle}<p>No se modificó nada.</p>`,
+        icon: "error",
+      });
+    } finally {
+      setProcesando(false);
     }
   };
 
@@ -2862,6 +2961,25 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
         return;
       }
 
+      if (empresaId !== trato.empresaId) {
+        if (!esAdmin || sinContactosDestino) return;
+        if (!contactoId) {
+          setErrors(prev => ({ ...prev, nombreContacto: "Seleccione un contacto de la empresa destino" }));
+          return;
+        }
+        await solicitarVistaPrevia({
+          empresaOrigenId: trato.empresaId,
+          empresaDestinoId: empresaId,
+          contactoDestinoId: contactoId,
+          nombre: updatedTrato.nombre,
+          propietarioId: updatedTrato.propietarioId,
+          ingresosEsperados: updatedTrato.ingresosEsperados,
+          numeroUnidades: updatedTrato.numeroUnidades,
+          descripcion: updatedTrato.descripcion,
+        });
+        return;
+      }
+
       try {
         await onSave(updatedTrato);
         onClose();
@@ -2875,6 +2993,111 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
       }
     }
   };
+
+  if (traspaso) {
+    const p = traspaso.preview;
+    const bloqueado = p.bloqueos.length > 0;
+    return (
+      <DetallesTratoModal isOpen={isOpen} onClose={onClose} title="Confirmar traspaso de trato" size="lg" closeOnOverlayClick={false}>
+        <div className="traspaso-confirmacion">
+          <h3 className="traspaso-seccion-titulo">Trato</h3>
+          <table className="traspaso-tabla">
+            <tbody>
+              <tr>
+                <th>Empresa</th>
+                <td>{p.empresaOrigenNombre} → <strong>{p.empresaDestinoNombre}</strong></td>
+              </tr>
+              <tr>
+                <th>Contacto</th>
+                <td>{p.contactoAnteriorNombre || "Sin contacto"} → <strong>{p.contactoNuevoNombre}</strong></td>
+              </tr>
+              <tr>
+                <th>Número de trato</th>
+                <td>{p.noTratoActual} → <strong>{p.noTratoNuevo}</strong> <span className="traspaso-nota">(se confirma al guardar)</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h3 className="traspaso-seccion-titulo">Registros que se moverán</h3>
+          <ul className="traspaso-conteos">
+            <li>Actividades con el contacto anterior: <strong>{p.actividades}</strong></li>
+            <li>Cotizaciones: <strong>{p.cotizaciones}</strong></li>
+            <li>Cuentas por cobrar: <strong>{p.cuentasPorCobrar.length}</strong></li>
+            <li>Solicitudes de factura/nota: <strong>{p.solicitudes.length}</strong></li>
+            <li>Comisiones: <strong>{p.comisiones}</strong></li>
+          </ul>
+
+          {p.cuentasPorCobrar.length > 0 && (
+            <table className="traspaso-tabla">
+              <thead>
+                <tr><th>Folio CxC</th><th>Estatus</th></tr>
+              </thead>
+              <tbody>
+                {p.cuentasPorCobrar.map(c => (
+                  <tr key={c.id}>
+                    <td>{c.folio}</td>
+                    <td>{ESTATUS_CXC[c.estatus] || c.estatus}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {p.solicitudes.length > 0 && (
+            <table className="traspaso-tabla">
+              <thead>
+                <tr><th>Solicitud</th><th>CxC</th><th>Total actual</th><th>Total nuevo</th></tr>
+              </thead>
+              <tbody>
+                {p.solicitudes.map(s => (
+                  <tr key={s.id} className={s.timbrada ? "traspaso-fila-bloqueada" : ""}>
+                    <td>{s.identificador}{s.timbrada && <span className="traspaso-etiqueta traspaso-etiqueta-error">Timbrada</span>}</td>
+                    <td>
+                      {s.folioCuenta}
+                      {s.cuentaPagada && <span className="traspaso-etiqueta">CxC pagada</span>}
+                    </td>
+                    <td>{formatoMoneda(s.totalActual)}</td>
+                    <td>
+                      {s.totalNuevo === null || s.totalNuevo === undefined
+                        ? "Sin cambio"
+                        : <strong className={Number(s.totalNuevo) !== Number(s.totalActual) ? "traspaso-cambio" : ""}>{formatoMoneda(s.totalNuevo)}</strong>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {p.avisos.length > 0 && (
+            <div className="traspaso-avisos">
+              <h3 className="traspaso-seccion-titulo">Avisos</h3>
+              <ul>
+                {p.avisos.map((a, i) => <li key={i}>{a}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {bloqueado && (
+            <div className="traspaso-bloqueos">
+              <h3 className="traspaso-seccion-titulo">No se puede traspasar</h3>
+              <ul>
+                {p.bloqueos.map((b, i) => <li key={i}>{b}</li>)}
+              </ul>
+            </div>
+          )}
+
+          <div className="modal-form-actions">
+            <button type="button" onClick={() => setTraspaso(null)} className="btn btn-secondary" disabled={procesando}>
+              Cancelar
+            </button>
+            <button type="button" onClick={confirmarTraspaso} className="btn btn-primary" disabled={procesando || bloqueado}>
+              {procesando ? "Traspasando..." : "Confirmar traspaso"}
+            </button>
+          </div>
+        </div>
+      </DetallesTratoModal>
+    );
+  }
 
   return (
     <DetallesTratoModal isOpen={isOpen} onClose={onClose} title="Editar Trato" size="md" closeOnOverlayClick={false}>
@@ -2923,7 +3146,8 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
             <select
               id="nombreEmpresa"
               value={formData.nombreEmpresa}
-              disabled
+              disabled={!esAdmin}
+              onChange={(e) => handleInputChange("nombreEmpresa", e.target.value)}
               className={`modal-form-control ${errors.nombreEmpresa ? "error" : ""}`}
             >
               {companies.map((company) => (
@@ -2935,6 +3159,12 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
             <img src={deploy || "/placeholder.svg"} alt="Desplegar" className="deploy-icon" />
           </div>
           {errors.nombreEmpresa && <span className="error-message">{errors.nombreEmpresa}</span>}
+          {empresaCambiada && sinContactosDestino && (
+            <span className="error-message">La empresa destino no tiene contactos; agrega uno antes de traspasar</span>
+          )}
+          {empresaCambiada && !sinContactosDestino && (
+            <span className="traspaso-nota">El trato se traspasará a esta empresa. Antes de guardar verá lo que se va a modificar.</span>
+          )}
         </div>
 
         <div className="modal-form-group">
@@ -3003,8 +3233,12 @@ const EditarTratoModal = ({ isOpen, onClose, onSave, trato, users, companies }) 
           <button type="button" onClick={onClose} className="btn btn-secondary">
             Cancelar
           </button>
-          <button type="submit" className="btn btn-primary">
-            Guardar cambios
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={procesando || (empresaCambiada && sinContactosDestino)}
+          >
+            {empresaCambiada ? (procesando ? "Revisando..." : "Revisar traspaso") : "Guardar cambios"}
           </button>
         </div>
       </form>
@@ -4495,6 +4729,15 @@ const DetallesTrato = () => {
     }
   };
 
+
+  const handleTraspasoRealizado = async (resultado) => {
+    await Swal.fire({
+      title: "Trato traspasado",
+      text: `El trato ahora es ${resultado.noTratoNuevo} de ${resultado.empresaDestinoNombre}.`,
+      icon: "success",
+    });
+    window.location.reload();
+  };
 
   const handleSaveEditarTrato = async (data) => {
     try {
@@ -6485,6 +6728,7 @@ const DetallesTrato = () => {
           isOpen={modals.editarTrato.isOpen}
           onClose={() => closeModal("editarTrato")}
           onSave={handleSaveEditarTrato}
+          onTraspasoRealizado={handleTraspasoRealizado}
           trato={trato}
           users={users}
           companies={companies}
