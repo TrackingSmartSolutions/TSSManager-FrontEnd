@@ -2185,17 +2185,36 @@ const Empresas = () => {
 
     if (!contactId) return;
 
+    const eliminar = (confirmar) => fetchWithToken(
+      `${API_BASE_URL}/empresas/contactos/${contactId}${confirmar ? "?confirmar=true" : ""}`,
+      { method: "DELETE" },
+    );
+
     try {
-      const response = await fetchWithToken(
-        `${API_BASE_URL}/empresas/contactos/${contactId}`,
-        {
-          method: "DELETE",
-        },
-      );
+      let response = await eliminar(false);
+
+      if (response.status === 409) {
+        const data = await response.json().catch(() => ({}));
+        if (!data.requiereConfirmacion) {
+          throw new Error(data.message || "No se puede eliminar el contacto");
+        }
+        closeModal("confirmarEliminacion");
+        const result = await Swal.fire({
+          title: "¿Eliminar contacto?",
+          text: data.message,
+          icon: "warning",
+          showCancelButton: true,
+          confirmButtonColor: "#d33",
+          cancelButtonColor: "#3085d6",
+          confirmButtonText: "Confirmar",
+          cancelButtonText: "Cancelar",
+        });
+        if (!result.isConfirmed) return;
+        response = await eliminar(true);
+      }
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || "Error al eliminar el contacto");
+        throw new Error(await parseErrorMessage(response, "Error al eliminar el contacto"));
       }
 
       setCompanies((prev) =>
@@ -2224,9 +2243,10 @@ const Empresas = () => {
 
       closeModal("confirmarEliminacion");
     } catch (error) {
+      closeModal("confirmarEliminacion");
       Swal.fire({
         icon: "error",
-        title: "Error",
+        title: "No se puede eliminar el contacto",
         text: error.message,
       });
     }
