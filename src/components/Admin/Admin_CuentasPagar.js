@@ -474,34 +474,38 @@ const PagoMasivoModal = ({
           </div>
         </div>
 
-        <table className="cuentaspagar-table" style={{ marginBottom: "15px" }}>
+        <table className="cuentaspagar-tabla-resumen">
           <thead>
             <tr>
               <th>Estatus</th>
-              <th>Cantidad</th>
-              <th>Monto a Pagar</th>
+              <th className="cuentaspagar-tabla-resumen-num">Cantidad</th>
+              <th className="cuentaspagar-tabla-resumen-num">Monto a Pagar</th>
             </tr>
           </thead>
           <tbody>
             {resumen.porEstatus.map((linea) => (
               <tr key={linea.estatus}>
                 <td>{linea.estatus}</td>
-                <td>{linea.cantidad}</td>
-                <td>{formatMonto(linea.monto)}</td>
+                <td className="cuentaspagar-tabla-resumen-num">
+                  {linea.cantidad}
+                </td>
+                <td className="cuentaspagar-tabla-resumen-num cuentaspagar-tabla-resumen-monto">
+                  {formatMonto(linea.monto)}
+                </td>
               </tr>
             ))}
+          </tbody>
+          <tfoot>
             <tr>
-              <td>
-                <strong>Total</strong>
+              <td>Total</td>
+              <td className="cuentaspagar-tabla-resumen-num">
+                {resumen.numCuentas}
               </td>
-              <td>
-                <strong>{resumen.numCuentas}</strong>
-              </td>
-              <td>
-                <strong>{formatMonto(resumen.total)}</strong>
+              <td className="cuentaspagar-tabla-resumen-num cuentaspagar-tabla-resumen-monto">
+                {formatMonto(resumen.total)}
               </td>
             </tr>
-          </tbody>
+          </tfoot>
         </table>
 
         <p className="cuentaspagar-subtitle" style={{ marginBottom: "15px" }}>

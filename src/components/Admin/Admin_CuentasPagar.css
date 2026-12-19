@@ -634,6 +634,55 @@
   font-weight: 600;
 }
 
+/* Tabla de resumen del pago masivo */
+.cuentaspagar-tabla-resumen {
+  width: 100%;
+  max-width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+  background-color: white;
+  font-size: var(--cuentaspagar-font-size-sm);
+}
+
+.cuentaspagar-tabla-resumen th,
+.cuentaspagar-tabla-resumen td {
+  padding: var(--cuentaspagar-spacing-sm) var(--cuentaspagar-spacing-md);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--cuentaspagar-border-color);
+}
+
+.cuentaspagar-tabla-resumen th {
+  background-color: #cdd6ee;
+  font-weight: 600;
+  color: var(--cuentaspagar-primary-color);
+}
+
+.cuentaspagar-tabla-resumen tfoot td {
+  font-weight: 600;
+  border-top: 2px solid var(--cuentaspagar-border-color);
+  border-bottom: none;
+}
+
+.cuentaspagar-tabla-resumen .cuentaspagar-tabla-resumen-num {
+  text-align: right;
+}
+
+.cuentaspagar-tabla-resumen-monto {
+  white-space: nowrap;
+}
+
+@media (max-width: 576px) {
+  .cuentaspagar-tabla-resumen {
+    font-size: var(--cuentaspagar-font-size-xs);
+  }
+
+  .cuentaspagar-tabla-resumen th,
+  .cuentaspagar-tabla-resumen td {
+    padding: 6px 4px;
+  }
+}
+
 .cuentaspagar-monto-detalle {
   display: flex;
   flex-direction: column;
