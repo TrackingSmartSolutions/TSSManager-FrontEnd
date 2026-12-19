@@ -465,8 +465,8 @@ const PagoMasivoModal = ({
             </span>
           </div>
           <div className="cuentaspagar-info-item">
-            <label>Fecha de Corte:</label>
-            <span>{resumen.fechaCorte}</span>
+            <label>Pendientes con Fecha Hasta:</label>
+            <span>{resumen.fechaLimite}</span>
           </div>
           <div className="cuentaspagar-info-item">
             <label>SIM Incluidas:</label>
@@ -1142,8 +1142,11 @@ const AdminCuentasPagar = () => {
 
     if (estado.estado === "COMPLETADO") {
       let texto = `Se pagaron ${estado.procesadas} cuentas de ${nombre} por ${monto}. Se registró una transacción por cuenta y se renovaron las vigencias.`;
-      if (estado.generadasPendientesEnPeriodo > 0) {
-        texto += ` ${estado.generadasPendientesEnPeriodo} SIM quedaron con una nueva cuenta con fecha hasta el ${estado.fechaCorte} (tenían más de un periodo de atraso). Esas no se pagaron en este lote.`;
+      if (estado.generadasSiguientePeriodo > 0) {
+        texto += ` Se generó la cuenta del siguiente periodo de ${estado.generadasSiguientePeriodo} SIM con fecha hasta el ${estado.fechaLimite}; no se pagó en este lote.`;
+      }
+      if (estado.generadasVencidas > 0) {
+        texto += ` ${estado.generadasVencidas} SIM siguen con una cuenta vencida (debían más de un periodo); no se pagó en este lote.`;
       }
       Swal.fire({
         icon: "success",
@@ -1903,7 +1906,7 @@ const AdminCuentasPagar = () => {
                           title={
                             pagoMasivoEnCurso
                               ? "Hay un pago masivo en curso"
-                              : `Cuentas con fecha hasta el ${resumen?.fechaCorte}`
+                              : `Vencidas, en proceso y pendientes con fecha hasta el ${resumen?.fechaLimite}`
                           }
                         >
                           {corriendo
